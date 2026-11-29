@@ -669,6 +669,16 @@ func RulesFromResponse(resp ProtectionResponse) Rules {
 	return r
 }
 
+// RuleNames lists every rule name Compare can report, for validating
+// rule selections such as audit --fail-on.
+var RuleNames = []string{
+	"require_pull_request", "required_approvals", "dismiss_stale_reviews",
+	"require_code_owner_reviews", "require_last_push_approval",
+	"require_status_checks", "strict_status_checks", "required_checks",
+	"enforce_admins", "allow_force_pushes", "allow_deletions",
+	"required_linear_history", "required_conversation_resolution", "restrictions",
+}
+
 // Compare compares desired rules against actual rules and returns diffs.
 // When allowStricter is true, a repo that exceeds the minimum config
 // (e.g. more required approvals, extra protections enabled) is treated as passing.

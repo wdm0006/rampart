@@ -42,6 +42,19 @@ Secrets are not available to workflows triggered from forks, so a fork's runs ca
 
 The job summary, log and report distinguish drift from read errors; the exit code does not.
 
+## Gating on a subset of rules (`--fail-on`)
+
+To gate CI on only some rules while still reporting everything:
+
+```sh
+rampart audit --owner OWNER --fail-on required_approvals,allow_force_pushes
+```
+
+- Only drift in the named rules (repeat the flag or comma-separate) affects the exit code; other drift is still printed and listed in `--format json` and the HTML report.
+- Read errors always exit `1`.
+- Unknown rule names exit `1` with the list of valid names, so a typo cannot silently gate on nothing.
+- Combines with `--baseline`: a gated rule fails only if it is not baselined.
+
 ## Adopting on a fleet with existing drift (baseline)
 
 To gate only on new drift, record the current failures once and commit the file:

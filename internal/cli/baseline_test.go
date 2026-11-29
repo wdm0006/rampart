@@ -211,7 +211,7 @@ func TestAuditFailing(t *testing.T) {
 				e := evaluateBaseline(tt.results, base)
 				ev = &e
 			}
-			if got := auditFailing(tt.results, ev, tt.writing); got != tt.want {
+			if got := auditFailing(tt.results, ev, tt.writing, nil); got != tt.want {
 				t.Errorf("got %v, want %v", got, tt.want)
 			}
 		})
