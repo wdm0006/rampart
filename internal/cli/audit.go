@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"sort"
+	"strings"
 	"sync"
 
 	"github.com/spf13/cobra"
@@ -48,6 +50,11 @@ var auditCmd = &cobra.Command{
 		baselinePath, _ := cmd.Flags().GetString("baseline")
 		writeBaselinePath, _ := cmd.Flags().GetString("write-baseline")
 		compareToPath, _ := cmd.Flags().GetString("compare-to")
+		failOnRaw, _ := cmd.Flags().GetStringSlice("fail-on")
+		failOn, err := parseFailOn(failOnRaw, cmd.Flags().Changed("fail-on"))
+		if err != nil {
+			exitWithError(err.Error())
+		}
 
 		if err := validateConcurrency(concurrency); err != nil {
 			exitWithError(err.Error())
@@ -104,7 +111,7 @@ var auditCmd = &cobra.Command{
 			fmt.Fprintf(os.Stderr, "Baseline written to %s\n", writeBaselinePath)
 		}
 		// With --write-baseline only read errors fail: they are never recorded.
-		failing := auditFailing(results, ev, writeBaselinePath != "")
+		failing := auditFailing(results, ev, writeBaselinePath != "", failOn)
 
 		if format == formatJSON {
 			if err := writeAuditJSON(os.Stdout, buildAuditJSON(owner, configPath, cfg.Branch, results, ev, cmp)); err != nil {
@@ -195,6 +202,7 @@ func init() {
 	auditCmd.Flags().String("baseline", "", "Only fail on drift not recorded in this baseline file (read errors always fail)")
 	auditCmd.Flags().String("write-baseline", "", "Record current failing rules to this file; exits 1 only on read errors")
 	auditCmd.Flags().String("compare-to", "", "Report rules newly failing/fixed versus a previous --format json output (exit code unchanged)")
+	auditCmd.Flags().StringSlice("fail-on", nil, "Only these rules affect the exit status (repeatable/comma-separated); other drift is still reported, read errors always fail")
 	auditCmd.Flags().String("report", "", "Write an HTML report to the given file path")
 }
 
@@ -320,16 +328,66 @@ func validateConcurrency(n int) error {
 	return nil
 }
 
+// parseFailOn validates --fail-on names against the known rules. It returns
+// nil (no scoping) when the flag was not set; a set flag with no names or an
+// unknown name is an error so the gate can never silently cover nothing.
+func parseFailOn(names []string, set bool) (map[string]bool, error) {
+	if !set {
+		return nil, nil
+	}
+	valid := map[string]bool{}
+	for _, n := range config.RuleNames {
+		valid[n] = true
+	}
+	out := map[string]bool{}
+	var unknown []string
+	for _, n := range names {
+		n = strings.TrimSpace(n)
+		if n == "" {
+			continue
+		}
+		if !valid[n] {
+			unknown = append(unknown, n)
+			continue
+		}
+		out[n] = true
+	}
+	if len(unknown) > 0 {
+		sort.Strings(unknown)
+		return nil, fmt.Errorf("unknown --fail-on rule(s): %s (valid: %s)", strings.Join(unknown, ", "), strings.Join(config.RuleNames, ", "))
+	}
+	if len(out) == 0 {
+		return nil, fmt.Errorf("--fail-on requires at least one rule (valid: %s)", strings.Join(config.RuleNames, ", "))
+	}
+	return out, nil
+}
+
 // auditFailing decides the audit exit status. With a baseline only new
 // failures and read errors fail; when writing a baseline only read errors do,
-// since they are never recorded.
-func auditFailing(results []RepoAuditResult, ev *baselineEval, writingBaseline bool) bool {
-	switch {
-	case ev != nil:
-		return ev.NewFailures > 0
-	case writingBaseline:
+// since they are never recorded. A non-nil failOn restricts which rules count
+// as failures; read errors always fail.
+func auditFailing(results []RepoAuditResult, ev *baselineEval, writingBaseline bool, failOn map[string]bool) bool {
+	if writingBaseline {
 		return readErrorCount(results) > 0
-	default:
+	}
+	if failOn == nil {
+		if ev != nil {
+			return ev.NewFailures > 0
+		}
 		return newReportData("", "", "", results).NonCompliant > 0
 	}
+	for _, r := range results {
+		if r.Skipped {
+			continue
+		}
+		if r.Error != "" {
+			return true
+		}
+		for _, d := range r.Diffs {
+			if !d.Pass && failOn[d.Rule] && !ev.isBaselined(r.Repo, d.Rule) {
+				return true
+			}
+		}
+	}
+	return false
 }

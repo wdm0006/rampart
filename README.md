@@ -140,6 +140,7 @@ Options:
 - `--exclude NAME` — exclude repos (repeatable)
 - `--config FILE` — config path (default: `rampart.yaml`)
 - `--baseline FILE` — fail only on drift not recorded in the baseline; read errors always fail
+- `--fail-on RULE` — only the named rules affect the exit status (repeatable or comma-separated, e.g. `--fail-on required_approvals,allow_force_pushes`); other drift is still printed and in JSON/HTML. Unknown names are an error; read errors always fail; composes with `--baseline`
 - `--write-baseline FILE` — record current failing rules; exits non-zero on read errors. Cannot be combined with `--baseline`
 - `--report FILE` — write a self-contained HTML report to the given path
 - `--concurrency N` — repos read in parallel (default `4`, minimum `1`; `1` is serial). Output order is unchanged. Keep it low on large fleets to stay under GitHub rate limits
