@@ -75,6 +75,7 @@ func TestClassifyApplyResults(t *testing.T) {
 		{name: "all read errors", results: []RepoAuditResult{broken, broken}, wantErrors: []string{"broken", "broken"}, wantFailed: true},
 		{name: "mixed", results: []RepoAuditResult{drift, broken, compliant}, wantEligible: []string{"drift"}, wantErrors: []string{"broken"}, wantFailed: true},
 		{name: "skipped are not failures", results: []RepoAuditResult{excluded, skippedWithError, compliant}, wantSkipped: 2},
+		{name: "excluded-only fleet", results: []RepoAuditResult{excluded, excluded, skippedWithError}, wantSkipped: 3},
 	}
 
 	names := func(rs []RepoAuditResult) []string {
@@ -283,5 +284,107 @@ func TestApplyPostWriteVerification(t *testing.T) {
 				t.Errorf("reads = %d, want %d", reads, wantReads)
 			}
 		})
+	}
+}
+
+// runApplyWithFakeGH wires the apply command to a fake gh binary that logs any
+// write invocation (gh api ... --method ...) to a file, stubs the audit read
+// hooks, and runs RunE once, returning its error and captured stdout.
+func runApplyWithFakeGH(t *testing.T, cfgPath string, readError bool) (error, string) {
+	t.Helper()
+
+	dir := t.TempDir()
+	logPath := filepath.Join(dir, "gh-writes.log")
+	script := "#!/bin/sh\nfor a in \"$@\"; do\n  if [ \"$a\" = \"--method\" ]; then\n    echo \"$*\" >> " + logPath + "\n    break\n  fi\ndone\nprintf '[]'\n"
+	if err := os.WriteFile(filepath.Join(dir, "gh"), []byte(script), 0755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	oldProtection, oldRules := getBranchProtection, getBranchRules
+	t.Cleanup(func() { getBranchProtection, getBranchRules = oldProtection, oldRules })
+	getBranchProtection = func(owner, repo, branch string) (config.Rules, bool, error) {
+		if readError {
+			return config.Rules{}, false, errors.New("ruleset state unavailable")
+		}
+		// Fully compliant with the policy: require_pull_request: true,
+		// required_approvals: 1.
+		return config.Rules{RequirePullRequest: true, RequiredApprovals: 1}, true, nil
+	}
+	getBranchRules = func(_, _, _ string) (config.Rules, error) { return config.NoProtectionRules(), nil }
+
+	for flag, value := range map[string]string{"owner": "acme", "repo": "widget", "config": cfgPath, "dry-run": "false", "concurrency": "1"} {
+		f := applyCmd.Flags().Lookup(flag)
+		old := f.Value.String()
+		t.Cleanup(func() { _ = f.Value.Set(old) })
+		if err := f.Value.Set(value); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldStdout := os.Stdout
+	os.Stdout = w
+	runErr := applyCmd.RunE(applyCmd, nil)
+	os.Stdout = oldStdout
+	_ = w.Close()
+	output, readErr := io.ReadAll(r)
+	_ = r.Close()
+	if readErr != nil {
+		t.Fatal(readErr)
+	}
+
+	writes, err := os.ReadFile(logPath)
+	if err == nil && len(writes) > 0 {
+		t.Errorf("apply wrote to the repository despite the read error: gh %s", writes)
+	}
+
+	return runErr, string(output)
+}
+
+func applyPolicyFile(t *testing.T) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "policy.yaml")
+	policy := "branch: main\nrules:\n  require_pull_request: true\n  required_approvals: 1\n"
+	if err := os.WriteFile(path, []byte(policy), 0644); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+// TestApplyNeverWritesToErroredRepos proves the fail-closed contract: a repo
+// whose protection state cannot be read is counted as failed and is never
+// written to, and apply exits non-zero instead of claiming compliance.
+func TestApplyNeverWritesToErroredRepos(t *testing.T) {
+	runErr, output := runApplyWithFakeGH(t, applyPolicyFile(t), true)
+
+	if runErr == nil {
+		t.Errorf("apply must exit non-zero when a read error occurred, got nil")
+	}
+	if want := "1 repo(s) could not be read and will not be updated"; !strings.Contains(output, want) {
+		t.Errorf("output %q missing %q", output, want)
+	}
+	if want := "Results: 0 updated, 1 failed, 0 skipped"; !strings.Contains(output, want) {
+		t.Errorf("output %q missing %q", output, want)
+	}
+	if strings.Contains(output, "All repos are compliant") {
+		t.Errorf("early return fired despite a read error: %s", output)
+	}
+}
+
+// TestApplyEarlyReturnAllCompliant pins the early-return gate: it fires only
+// when there are no updates and no unreadable repos, and even then nothing is
+// written.
+func TestApplyEarlyReturnAllCompliant(t *testing.T) {
+	runErr, output := runApplyWithFakeGH(t, applyPolicyFile(t), false)
+
+	if runErr != nil {
+		t.Errorf("compliant fleet should exit 0, got %v", runErr)
+	}
+	if want := "All repos are compliant"; !strings.Contains(output, want) {
+		t.Errorf("output %q missing %q", output, want)
 	}
 }
