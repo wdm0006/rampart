@@ -2,9 +2,8 @@ version: 2
 
 project_name: rampart
 
-before:
-  hooks:
-    - go mod tidy
+# Tidiness of go.mod/go.sum is enforced by the 'tidy' job in CI, not mutated
+# here: release builds should package the module exactly as committed.
 
 builds:
   - main: ./cmd/rampart
