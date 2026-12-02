@@ -1207,15 +1207,128 @@ rules:
 	}
 }
 
-func TestLoad_EmptyFileUsesDefaults(t *testing.T) {
-	cfg, err := Load(writeTempConfig(t, ""))
+// TestLoad covers the fail-closed contract of Load: a policy that would
+// silently audit and apply as "no protection" must error with a pointer to
+// 'rampart init', negative counts must be rejected, and a policy with real
+// rules must load.
+func TestLoad(t *testing.T) {
+	tests := []struct {
+		name    string
+		content string
+		wantErr string // empty means the config must load cleanly
+	}{
+		{
+			name:    "empty_file",
+			content: "",
+			wantErr: "no rules configured",
+		},
+		{
+			name: "rules_block_missing",
+			content: `
+branch: main
+allow_stricter_rules: true
+`,
+			wantErr: "no rules configured",
+		},
+		{
+			name: "rules_block_present_but_zero",
+			content: `
+rules:
+  require_pull_request: false
+  required_approvals: 0
+  enforce_admins: false
+`,
+			wantErr: "no rules configured",
+		},
+		{
+			name: "negative_required_approvals",
+			content: `
+rules:
+  require_pull_request: true
+  required_approvals: -1
+`,
+			wantErr: "required_approvals must be >= 0, got -1",
+		},
+		{
+			name: "negative_required_approvals_in_override",
+			content: `
+rules:
+  require_pull_request: true
+overrides:
+  - repos: ["prod-*"]
+    rules:
+      required_approvals: -1
+`,
+			wantErr: "overrides[0]: required_approvals must be >= 0",
+		},
+		{
+			name: "valid_rules_load",
+			content: `
+rules:
+  require_pull_request: true
+  required_approvals: 2
+  require_status_checks: true
+  required_checks: [build, test]
+  enforce_admins: true
+  restrictions:
+    users: [wdm0006]
+`,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg, err := Load(writeTempConfig(t, tt.content))
+			if tt.wantErr == "" {
+				if err != nil {
+					t.Fatalf("Load failed: %v", err)
+				}
+				// What Load actually guarantees: branch defaults to "default"
+				// and required_checks is normalized to a non-nil slice.
+				if cfg.Branch != "default" {
+					t.Errorf("branch=%q, want default", cfg.Branch)
+				}
+				if cfg.Rules.RequiredChecks == nil {
+					t.Error("expected required_checks to be non-nil")
+				}
+				return
+			}
+			if err == nil {
+				t.Fatal("expected Load to fail, got nil error")
+			}
+			if !strings.Contains(err.Error(), tt.wantErr) {
+				t.Errorf("error %q does not contain %q", err, tt.wantErr)
+			}
+		})
+	}
+}
+
+// TestLoad_EmptyRulesPointsAtInit asserts the remediation hint for every
+// zero-rule shape: the error must tell the operator to run 'rampart init'.
+func TestLoad_EmptyRulesPointsAtInit(t *testing.T) {
+	for _, content := range []string{"", "branch: main\n", "rules:\n"} {
+		_, err := Load(writeTempConfig(t, content))
+		if err == nil {
+			t.Fatalf("content %q: expected Load to fail, got nil error", content)
+		}
+		if !strings.Contains(err.Error(), "rampart init") {
+			t.Errorf("content %q: error %q does not point at 'rampart init'", content, err)
+		}
+	}
+}
+
+// TestLoad_InitOutputStillLoads pins the round trip behind `rampart init`:
+// the file WriteDefault produces must satisfy Load's fail-closed validation.
+func TestLoad_InitOutputStillLoads(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "rampart.yaml")
+	if err := WriteDefault(path); err != nil {
+		t.Fatalf("WriteDefault failed: %v", err)
+	}
+	cfg, err := Load(path)
 	if err != nil {
-		t.Fatalf("Load failed: %v", err)
+		t.Fatalf("Load failed on 'rampart init' output: %v", err)
 	}
-	if cfg.Branch != "default" {
-		t.Errorf("branch=%q, want default", cfg.Branch)
-	}
-	if cfg.Rules.RequiredChecks == nil {
-		t.Error("expected required_checks to be non-nil")
+	if !cfg.Rules.RequirePullRequest || cfg.Rules.RequiredApprovals != 1 {
+		t.Errorf("init output rules=%#v, want require_pull_request=true with 1 approval", cfg.Rules)
 	}
 }
