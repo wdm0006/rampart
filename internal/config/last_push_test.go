@@ -59,7 +59,10 @@ func TestLastPushApproval(t *testing.T) {
 func TestLastPushApprovalOverrides(t *testing.T) {
 	for _, base := range []bool{false, true} {
 		for _, override := range []string{"", "require_last_push_approval: true", "require_last_push_approval: false"} {
-			body := fmt.Sprintf("rules:\n  require_last_push_approval: %t\noverrides:\n  - repos: [widget]\n    rules: {%s}\n", base, override)
+			// require_pull_request: true keeps the base policy valid under
+			// Load's zero-rule check; this test is about last-push override
+			// semantics, which are unchanged.
+			body := fmt.Sprintf("rules:\n  require_pull_request: true\n  require_last_push_approval: %t\noverrides:\n  - repos: [widget]\n    rules: {%s}\n", base, override)
 			cfg, err := Load(writeTempConfig(t, body))
 			if err != nil {
 				t.Fatal(err)
