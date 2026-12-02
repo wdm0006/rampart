@@ -119,7 +119,9 @@ func TestLoadExtendsDepth(t *testing.T) {
 		writePolicy(t, filepath.Join(dir, fmt.Sprintf("%d.yaml", i)), fmt.Sprintf("extends: %d.yaml\n", i+1))
 	}
 	leaf := filepath.Join(dir, fmt.Sprintf("%d.yaml", maxPolicyDepth))
-	writePolicy(t, leaf, "branch: release\n")
+	// Real rules on the leaf so the boundary case passes the zero-rule
+	// check in Load; this test is about extends depth, not rules content.
+	writePolicy(t, leaf, "branch: release\nrules:\n  enforce_admins: true\n")
 	cfg, err := Load(filepath.Join(dir, "1.yaml"))
 	if err != nil || cfg.Branch != "release" {
 		t.Fatalf("boundary: %#v, %v", cfg, err)
