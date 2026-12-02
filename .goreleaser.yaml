@@ -22,14 +22,33 @@ builds:
       - -s -w -X main.version={{.Version}}
 
 archives:
-  - format: tar.gz
+  - formats:
+      - tar.gz
     name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
     format_overrides:
       - goos: windows
-        format: zip
+        formats:
+          - zip
 
 checksum:
   name_template: 'checksums.txt'
+
+# SPDX SBOM per archive, generated with syft.
+sboms:
+  - artifacts: archive
+
+# Keyless signing via cosign: signs checksums.txt (which transitively covers
+# every artifact) and writes a sigstore bundle alongside it. Requires the
+# 'id-token: write' workflow permission for OIDC.
+signs:
+  - cmd: cosign
+    signature: "${artifact}.sigstore.json"
+    args:
+      - "sign-blob"
+      - "--bundle=${signature}"
+      - "--yes"
+      - "${artifact}"
+    artifacts: checksum
 
 changelog:
   sort: asc
