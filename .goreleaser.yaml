@@ -57,18 +57,14 @@ changelog:
       - '^test:'
       - '^chore:'
 
-brews:
+homebrew_casks:
   - repository:
       owner: wdm0006
       name: homebrew-tap
       token: "{{ .Env.HOMEBREW_TAP_TOKEN }}"
-    directory: Formula
     homepage: "https://github.com/wdm0006/rampart"
     description: "Audit and enforce GitHub branch protection rules across repos"
-    license: "MIT"
+    binaries:
+      - rampart
     dependencies:
-      - name: gh
-    test: |
-      system "#{bin}/rampart", "--help"
-    install: |
-      bin.install "rampart"
+      - formula: gh
