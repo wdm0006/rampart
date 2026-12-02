@@ -47,3 +47,83 @@ jobs:
 
       - name: Run tests
         run: go test -v -race ./...
+
+  tidy:
+    # go.mod/go.sum drift fails CI. Releases no longer run 'go mod tidy' via
+    # a goreleaser 'before' hook, so what is committed is what ships.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version: '1.23'
+
+      - name: Check go.mod/go.sum tidiness
+        run: |
+          go mod tidy
+          if [ -n "$(git status --porcelain go.mod go.sum)" ]; then
+            echo "::error::go.mod/go.sum are not tidy. Run 'go mod tidy' and commit the result."
+            git status --porcelain go.mod go.sum
+            git diff go.mod go.sum
+            exit 1
+          fi
+
+  release-dry-run:
+    # Exercises the release pipeline (build, SBOM, cosign keyless signing)
+    # without publishing, then verifies the snapshot artifacts the way a
+    # consumer would: signature against the workflow's OIDC identity, then
+    # SBOM presence.
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version: '1.26.10'
+
+      - name: Set up GoReleaser
+        uses: goreleaser/goreleaser-action@v7
+        with:
+          distribution: goreleaser
+          version: '~> v2'
+          install-only: true
+
+      - name: Set up cosign
+        uses: sigstore/cosign-installer@main
+
+      - name: Set up syft
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/anchore/syft/main/install.sh \
+            | sh -s -- -b /usr/local/bin v1.18.1
+
+      - name: GoReleaser check
+        run: goreleaser check
+
+      - name: GoReleaser snapshot release
+        run: goreleaser release --snapshot --clean --skip=publish
+
+      - name: Verify checksum signature (cosign keyless)
+        run: |
+          ls -l dist/
+          cosign verify-blob \
+            --bundle dist/checksums.txt.sigstore.json \
+            --certificate-oidc-issuer 'https://token.actions.githubusercontent.com' \
+            --certificate-identity-regexp '^https://github.com/wdm0006/rampart/' \
+            dist/checksums.txt
+
+      - name: Verify SBOM presence
+        run: |
+          sboms=$(find dist -name '*.sbom.json' | sort)
+          echo "${sboms}"
+          [ -n "${sboms}" ] || { echo "::error::no SBOM found in dist/"; exit 1; }
+          for f in ${sboms}; do
+            test "$(jq -r .spdxVersion "${f}")" = "SPDX-2.3" || { echo "::error::${f} is not SPDX 2.3"; exit 1; }
+          done
