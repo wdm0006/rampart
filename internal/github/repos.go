@@ -66,7 +66,7 @@ func ListRepos(owner string) ([]Repo, error) {
 	// subset of reality.
 	currentUser, err := getCurrentUserFn()
 	if err != nil {
-		fmt.Fprintf(warnOut, "WARNING: could not determine the authenticated GitHub user (%v); falling back to public-only repository listing for %s — private repositories will be missing from this run\n", err, owner)
+		_, _ = fmt.Fprintf(warnOut, "WARNING: could not determine the authenticated GitHub user (%v); falling back to public-only repository listing for %s — private repositories will be missing from this run\n", err, owner)
 		currentUser = ""
 	}
 
@@ -214,13 +214,16 @@ func SetBranchProtection(owner, repo, branch string, rules config.Rules) error {
 	if err != nil {
 		return fmt.Errorf("failed to create temp file: %w", err)
 	}
-	defer os.Remove(tmpFile.Name())
+	defer func() { _ = os.Remove(tmpFile.Name()) }()
 
 	if _, err := tmpFile.Write(payloadJSON); err != nil {
-		tmpFile.Close()
+		_ = tmpFile.Close()
 		return fmt.Errorf("failed to write temp file: %w", err)
 	}
-	tmpFile.Close()
+	// gh reads the payload via --input; a failed close can mean truncated JSON.
+	if err := tmpFile.Close(); err != nil {
+		return fmt.Errorf("failed to close temp file: %w", err)
+	}
 
 	endpoint := branchProtectionEndpoint(owner, repo, branch)
 	cmd := exec.Command("gh", "api", endpoint,

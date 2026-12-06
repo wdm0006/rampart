@@ -95,7 +95,7 @@ func appendStepSummary(owner string, results []RepoAuditResult, ev *baselineEval
 	}
 	err := writeStepSummary(summaryPath, renderStepSummaryFull(owner, results, ev, cmp))
 	if err != nil {
-		fmt.Fprintf(warnings, "Warning: could not write GitHub Actions job summary: %v\n", err)
+		_, _ = fmt.Fprintf(warnings, "Warning: could not write GitHub Actions job summary: %v\n", err)
 	}
 }
 

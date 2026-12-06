@@ -268,7 +268,7 @@ func auditRepos(owner, repo, configPath string, exclude []string, concurrency in
 			repos = []github.Repo{{Name: repo}}
 		}
 	} else {
-		fmt.Fprintf(progressOut, "Fetching repos for %s...\n", owner)
+		_, _ = fmt.Fprintf(progressOut, "Fetching repos for %s...\n", owner)
 		repos, err = github.ListRepos(owner)
 		if err != nil {
 			exitWithError(err.Error())
@@ -280,7 +280,7 @@ func auditRepos(owner, repo, configPath string, exclude []string, concurrency in
 		excludeSet[e] = true
 	}
 
-	fmt.Fprintf(progressOut, "Auditing %d repos against %s (branch: %s)\n\n", len(repos), configPath, cfg.Branch)
+	_, _ = fmt.Fprintf(progressOut, "Auditing %d repos against %s (branch: %s)\n\n", len(repos), configPath, cfg.Branch)
 
 	return auditAll(owner, repos, cfg, excludeSet, concurrency), cfg
 }

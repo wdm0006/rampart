@@ -48,6 +48,68 @@ jobs:
       - name: Run tests
         run: go test -v -race ./...
 
+  lint:
+    # golangci-lint over the default linter set (errcheck, govet, staticcheck,
+    # unused). The binary version is pinned so findings are stable run to run.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version: '1.26.10'
+
+      - name: Install golangci-lint v2.15.0
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/golangci/golangci-lint/HEAD/install.sh \
+            | sh -s -- -b "$(go env GOPATH)/bin" v2.15.0
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+
+      - name: Run golangci-lint
+        run: golangci-lint run ./...
+
+  govulncheck:
+    # Reports Go vulnerabilities reachable from the module's own code. A new
+    # advisory against a pinned dependency fails CI until the dep is bumped.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version: '1.26.10'
+
+      - name: Run govulncheck
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
+
+  coverage:
+    # Coverage ratchet: total statement coverage must stay at or above the
+    # floor below. To move the floor, re-measure with
+    #   go test ./... -coverprofile=cover.out && go tool cover -func=cover.out
+    # and set the new floor to the measured total (rounded down to the
+    # nearest 0.5). The floor is a regression tripwire, not a target: raising
+    # it requires the same measurement, not ambition.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version: '1.27.4'
+
+      - name: Run tests with coverage
+        run: go test ./... -coverprofile=coverage.out
+
+      - name: Check coverage ratchet
+        run: |
+          total=$(go tool cover -func=coverage.out | awk '/^total:/ {gsub("%", "", $3); print $3}')
+          floor=79.5
+          echo "total coverage: ${total}% / floor: ${floor}%"
+          awk -v t="${total}" -v f="${floor}" 'BEGIN { if (t + 0 < f + 0) { print "::error::coverage " t "% is below the ratchet floor " f "%"; exit 1 } }'
+
   tidy:
     # go.mod/go.sum drift fails CI. Releases no longer run 'go mod tidy' via
     # a goreleaser 'before' hook, so what is committed is what ships.

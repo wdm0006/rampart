@@ -78,17 +78,11 @@ func repoStatus(r RepoAuditResult) string {
 func buildAuditJSON(owner, configPath, branch string, results []RepoAuditResult, ev *baselineEval, cmp *compareEval) jsonAudit {
 	counts := summarizeAudit(results)
 	out := jsonAudit{
-		Owner:  owner,
-		Config: configPath,
-		Branch: branch,
-		Summary: jsonSummary{
-			Compliant:    counts.Compliant,
-			NonCompliant: counts.NonCompliant,
-			Unreadable:   counts.Unreadable,
-			Skipped:      counts.Skipped,
-			Total:        counts.Total,
-		},
-		Repos: make([]jsonRepo, 0, len(results)),
+		Owner:   owner,
+		Config:  configPath,
+		Branch:  branch,
+		Summary: jsonSummary(counts),
+		Repos:   make([]jsonRepo, 0, len(results)),
 	}
 	for _, r := range results {
 		repo := jsonRepo{
