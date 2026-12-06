@@ -22,6 +22,17 @@ jobs:
         with:
           go-version: '1.26.10'
 
+      # The release-dry-run job in ci.yml installs the same pinned toolchain;
+      # these steps must stay in lockstep with it so the dry run exercises
+      # the same environment the real release runs in.
+      - name: Set up cosign
+        uses: sigstore/cosign-installer@main
+
+      - name: Set up syft
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/anchore/syft/main/install.sh \
+            | sh -s -- -b /usr/local/bin v1.18.1
+
       - name: Run GoReleaser
         uses: goreleaser/goreleaser-action@v7.3.0
         with:
