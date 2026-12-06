@@ -19,20 +19,10 @@ func renderStepSummaryBaseline(owner string, results []RepoAuditResult, ev *base
 }
 
 func renderStepSummaryFull(owner string, results []RepoAuditResult, ev *baselineEval, cmp *compareEval) string {
-	counts := jsonSummary{Total: len(results)}
-	for _, r := range results {
-		switch repoStatus(r) {
-		case "skipped":
-			counts.Skipped++
-		case "compliant":
-			counts.Compliant++
-		default:
-			counts.NonCompliant++
-		}
-	}
+	counts := summarizeAudit(results)
 	var out strings.Builder
 	fmt.Fprintf(&out, "\n### Rampart audit: %s\n\n", summaryCell(owner))
-	fmt.Fprintf(&out, "%d compliant, %d non-compliant (including errors), %d skipped out of %d repos\n\n", counts.Compliant, counts.NonCompliant, counts.Skipped, counts.Total)
+	fmt.Fprintf(&out, "%d compliant, %d non-compliant, %d unreadable, %d skipped out of %d repos\n\n", counts.Compliant, counts.NonCompliant, counts.Unreadable, counts.Skipped, counts.Total)
 	if ev != nil {
 		fmt.Fprintf(&out, "Baseline: %d baselined, %d new failures\n\n", ev.BaselinedCount, ev.NewFailures)
 		for _, f := range ev.Fixed {
@@ -71,8 +61,10 @@ func renderStepSummaryFull(owner string, results []RepoAuditResult, ev *baseline
 			continue
 		}
 		if r.Error != "" {
-			addRow(r.Repo, "error", "", r.Error)
-		} else if !r.Compliant {
+			addRow(r.Repo, "unreadable", "", r.Error)
+			continue
+		}
+		if !r.Compliant {
 			for _, d := range r.Diffs {
 				if !d.Pass {
 					rule := d.Rule

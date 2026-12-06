@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"strings"
@@ -17,6 +18,16 @@ type Repo struct {
 	Archived      bool   `json:"archived"`
 	DefaultBranch string `json:"default_branch"`
 }
+
+// warnOut receives the public-only fallback warning. Tests capture it.
+var warnOut io.Writer = os.Stderr
+
+// Seams for hermetic tests of ListRepos.
+var (
+	getCurrentUserFn = GetCurrentUser
+	ownerTypeFn      = getOwnerType
+	listReposFn      = listReposFromEndpoint
+)
 
 // GetCurrentUser returns the currently authenticated GitHub username
 func GetCurrentUser() (string, error) {
@@ -42,17 +53,24 @@ func GetCurrentUser() (string, error) {
 // ListRepos lists non-fork, non-archived repos for an owner (user or org)
 func ListRepos(owner string) ([]Repo, error) {
 	// Determine whether the owner is a user or organization so we use the
-	// correct endpoint (see reposEndpoint).
-	ownerType, err := getOwnerType(owner)
+	// correct endpoint (see userReposEndpoint/orgReposEndpoint).
+	ownerType, err := ownerTypeFn(owner)
 	if err != nil {
 		return nil, fmt.Errorf("failed to look up owner %s: %w", owner, err)
 	}
 
 	// A failure to resolve the authenticated login is not fatal: we fall back
-	// to the public users/ endpoint rather than aborting the run.
-	currentUser, _ := GetCurrentUser()
+	// to the public users/ endpoint rather than aborting the run. The
+	// fallback can silently narrow the fleet to public repositories, so it
+	// must be loud — quiet narrowing is how an audit reports green over a
+	// subset of reality.
+	currentUser, err := getCurrentUserFn()
+	if err != nil {
+		fmt.Fprintf(warnOut, "WARNING: could not determine the authenticated GitHub user (%v); falling back to public-only repository listing for %s — private repositories will be missing from this run\n", err, owner)
+		currentUser = ""
+	}
 
-	repos, err := listReposFromEndpoint(reposEndpoint(ownerType, owner, currentUser))
+	repos, err := listReposFn(reposEndpoint(ownerType, owner, currentUser))
 	if err != nil {
 		return nil, fmt.Errorf("failed to list repos for %s: %w", owner, err)
 	}
@@ -79,18 +97,18 @@ func ListRepos(owner string) ([]Repo, error) {
 // repositories to authorized members.
 func reposEndpoint(ownerType, owner, currentUser string) string {
 	if ownerType == "Organization" {
-		return fmt.Sprintf("orgs/%s/repos?per_page=100", owner)
+		return orgReposEndpoint(owner)
 	}
 	if currentUser != "" && strings.EqualFold(owner, currentUser) {
 		return "user/repos?affiliation=owner&per_page=100"
 	}
-	return fmt.Sprintf("users/%s/repos?type=owner&per_page=100", owner)
+	return userReposEndpoint(owner)
 }
 
 // getOwnerType returns the GitHub account type ("User" or "Organization")
 // for the given owner name.
 func getOwnerType(owner string) (string, error) {
-	cmd := exec.Command("gh", "api", fmt.Sprintf("users/%s", owner), "--jq", ".type")
+	cmd := exec.Command("gh", "api", userEndpoint(owner), "--jq", ".type")
 	output, err := cmd.Output()
 	if err != nil {
 		if exitErr, ok := err.(*exec.ExitError); ok {
@@ -121,7 +139,7 @@ func listReposFromEndpoint(endpoint string) ([]Repo, error) {
 
 // GetRepo fetches a single repo's metadata
 func GetRepo(owner, name string) (Repo, error) {
-	cmd := exec.Command("gh", "api", fmt.Sprintf("repos/%s/%s", owner, name))
+	cmd := exec.Command("gh", "api", repoEndpoint(owner, name))
 	output, err := cmd.Output()
 	if err != nil {
 		if exitErr, ok := err.(*exec.ExitError); ok {
@@ -139,45 +157,47 @@ func GetRepo(owner, name string) (Repo, error) {
 }
 
 // GetBranchProtection gets the current branch protection rules for a repo.
-// Returns zero Rules if no protection is set (404).
-// Returns an error string for permission errors (403) that should be surfaced per-repo.
-func GetBranchProtection(owner, repo, branch string) (config.Rules, bool, error) {
+// Returns zero Rules and a non-nil error when the read fails: 403-classified
+// permission errors surface as an "insufficient permissions" error so the
+// caller treats the repo as unreadable (fail closed); 404-classified
+// "branch not protected" reads return NoProtectionRules with a nil error.
+func GetBranchProtection(owner, repo, branch string) (config.Rules, error) {
 	return getBranchProtection(owner, repo, branch, defaultRetryPolicy().wrap(runCommand))
 }
 
-func getBranchProtection(owner, repo, branch string, run commandRunner) (config.Rules, bool, error) {
-	endpoint := fmt.Sprintf("repos/%s/%s/branches/%s/protection", owner, repo, branch)
+func getBranchProtection(owner, repo, branch string, run commandRunner) (config.Rules, error) {
+	endpoint := branchProtectionEndpoint(owner, repo, branch)
 	output, err := run("gh", "api", endpoint)
 	if err != nil {
 		if errors.Is(err, ErrRateLimited) {
-			return config.Rules{}, false, err
+			return config.Rules{}, err
 		}
 		if exitErr, ok := err.(*exec.ExitError); ok {
 			return classifyProtectionResult(string(exitErr.Stderr))
 		}
-		return config.Rules{}, false, fmt.Errorf("failed to run gh: %w", err)
+		return config.Rules{}, fmt.Errorf("failed to run gh: %w", err)
 	}
 
 	var resp config.ProtectionResponse
 	if err := json.Unmarshal(output, &resp); err != nil {
-		return config.Rules{}, false, fmt.Errorf("failed to parse protection response: %w", err)
+		return config.Rules{}, fmt.Errorf("failed to parse protection response: %w", err)
 	}
 
-	return config.RulesFromResponse(resp), true, nil
+	return config.RulesFromResponse(resp), nil
 }
 
-func classifyProtectionResult(stderr string) (config.Rules, bool, error) {
+func classifyProtectionResult(stderr string) (config.Rules, error) {
 	if isRateLimited(stderr) {
-		return config.Rules{}, false, ErrRateLimited
+		return config.Rules{}, ErrRateLimited
 	}
 	if strings.Contains(stderr, "404") || strings.Contains(stderr, "Not Found") ||
 		strings.Contains(stderr, "Branch not protected") {
-		return config.NoProtectionRules(), true, nil
+		return config.NoProtectionRules(), nil
 	}
 	if strings.Contains(stderr, "403") || strings.Contains(stderr, "Must have admin") {
-		return config.Rules{}, false, fmt.Errorf("insufficient permissions")
+		return config.Rules{}, fmt.Errorf("insufficient permissions")
 	}
-	return config.Rules{}, false, fmt.Errorf("gh api failed: %s", stderr)
+	return config.Rules{}, fmt.Errorf("gh api failed: %s", stderr)
 }
 
 // SetBranchProtection applies branch protection rules to a repo
@@ -202,7 +222,7 @@ func SetBranchProtection(owner, repo, branch string, rules config.Rules) error {
 	}
 	tmpFile.Close()
 
-	endpoint := fmt.Sprintf("repos/%s/%s/branches/%s/protection", owner, repo, branch)
+	endpoint := branchProtectionEndpoint(owner, repo, branch)
 	cmd := exec.Command("gh", "api", endpoint,
 		"--method", "PUT",
 		"--input", tmpFile.Name(),

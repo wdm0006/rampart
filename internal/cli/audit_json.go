@@ -41,6 +41,7 @@ type jsonRepo struct {
 type jsonSummary struct {
 	Compliant    int `json:"compliant"`
 	NonCompliant int `json:"non_compliant"`
+	Unreadable   int `json:"unreadable"`
 	Skipped      int `json:"skipped"`
 	Total        int `json:"total"`
 }
@@ -57,12 +58,16 @@ type jsonAudit struct {
 	Compare *jsonCompare `json:"compare,omitempty"`
 }
 
+// repoStatus maps a result into the shared taxonomy: explicitly skipped,
+// unreadable (read error), compliant, or non_compliant. "error" was the
+// pre-unreadable name of the unreadable category and is still accepted when
+// reading previous runs.
 func repoStatus(r RepoAuditResult) string {
 	switch {
 	case r.Skipped:
 		return "skipped"
 	case r.Error != "":
-		return "error"
+		return "unreadable"
 	case r.Compliant:
 		return "compliant"
 	default:
@@ -71,7 +76,7 @@ func repoStatus(r RepoAuditResult) string {
 }
 
 func buildAuditJSON(owner, configPath, branch string, results []RepoAuditResult, ev *baselineEval, cmp *compareEval) jsonAudit {
-	counts := newReportData(owner, configPath, branch, results)
+	counts := summarizeAudit(results)
 	out := jsonAudit{
 		Owner:  owner,
 		Config: configPath,
@@ -79,6 +84,7 @@ func buildAuditJSON(owner, configPath, branch string, results []RepoAuditResult,
 		Summary: jsonSummary{
 			Compliant:    counts.Compliant,
 			NonCompliant: counts.NonCompliant,
+			Unreadable:   counts.Unreadable,
 			Skipped:      counts.Skipped,
 			Total:        counts.Total,
 		},

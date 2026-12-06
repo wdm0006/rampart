@@ -107,7 +107,7 @@ func TestCompareRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("own output rejected: %v", err)
 	}
-	if len(got.Repos) != 2 || got.Repos[1].Status != "error" {
+	if len(got.Repos) != 2 || got.Repos[1].Status != "unreadable" || got.Repos[1].Error != "boom" {
 		t.Errorf("loaded = %+v", got)
 	}
 }

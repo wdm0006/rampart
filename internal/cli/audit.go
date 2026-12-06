@@ -38,158 +38,201 @@ var (
 var auditCmd = &cobra.Command{
 	Use:   "audit",
 	Short: "Check repos against branch protection config",
-	Long:  `Audits GitHub repos for a user or organization against the rules defined in rampart.yaml. Exits non-zero if any repos are non-compliant.`,
+	Long:  `Audits GitHub repos for a user or organization against the rules defined in rampart.yaml. Exits non-zero if any repos are non-compliant or unreadable.`,
 	Run: func(cmd *cobra.Command, args []string) {
-		owner, _ := cmd.Flags().GetString("owner")
-		repo, _ := cmd.Flags().GetString("repo")
-		exclude, _ := cmd.Flags().GetStringSlice("exclude")
-		configPath, _ := cmd.Flags().GetString("config")
-		reportPath, _ := cmd.Flags().GetString("report")
-		format, _ := cmd.Flags().GetString("format")
-		concurrency, _ := cmd.Flags().GetInt("concurrency")
-		baselinePath, _ := cmd.Flags().GetString("baseline")
-		writeBaselinePath, _ := cmd.Flags().GetString("write-baseline")
-		compareToPath, _ := cmd.Flags().GetString("compare-to")
-		failOnRaw, _ := cmd.Flags().GetStringSlice("fail-on")
-		failOn, err := parseFailOn(failOnRaw, cmd.Flags().Changed("fail-on"))
-		if err != nil {
-			exitWithError(err.Error())
+		opts := auditOpts{
+			Owner:             flagString(cmd, "owner"),
+			Repo:              flagString(cmd, "repo"),
+			Exclude:           flagStringSlice(cmd, "exclude"),
+			ConfigPath:        flagString(cmd, "config"),
+			ReportPath:        flagString(cmd, "report"),
+			Format:            flagString(cmd, "format"),
+			Concurrency:       flagInt(cmd, "concurrency"),
+			BaselinePath:      flagString(cmd, "baseline"),
+			WriteBaselinePath: flagString(cmd, "write-baseline"),
+			CompareToPath:     flagString(cmd, "compare-to"),
+			FailOnRaw:         flagStringSlice(cmd, "fail-on"),
+			FailOnSet:         cmd.Flags().Changed("fail-on"),
 		}
-
-		if err := validateConcurrency(concurrency); err != nil {
-			exitWithError(err.Error())
-		}
-		if err := validateFormat(format); err != nil {
-			exitWithError(err.Error())
-		}
-		if baselinePath != "" && writeBaselinePath != "" {
-			exitWithError("--baseline and --write-baseline cannot be used together")
-		}
-		var base baselineFile
-		if baselinePath != "" {
-			var err error
-			if base, err = loadBaseline(baselinePath); err != nil {
-				exitWithError(err.Error())
-			}
-		}
-		var prevRun jsonAudit
-		if compareToPath != "" {
-			var err error
-			if prevRun, err = loadPreviousRun(compareToPath); err != nil {
-				exitWithError(err.Error())
-			}
-		}
-		if format == formatJSON {
-			progressOut = os.Stderr
-		}
-
-		if owner == "" {
-			// Default to current user
-			user, err := github.GetCurrentUser()
-			if err != nil {
-				exitWithError(err.Error())
-			}
-			owner = user
-		}
-
-		results, cfg := auditRepos(owner, repo, configPath, exclude, concurrency)
-		var ev *baselineEval
-		if baselinePath != "" {
-			e := evaluateBaseline(results, base)
-			ev = &e
-		}
-		var cmp *compareEval
-		if compareToPath != "" {
-			c := evaluateCompare(results, prevRun)
-			cmp = &c
-		}
-		appendStepSummary(owner, results, ev, cmp, os.Stderr)
-		if writeBaselinePath != "" {
-			if err := writeBaseline(writeBaselinePath, buildBaseline(results)); err != nil {
-				exitWithError(err.Error())
-			}
-			fmt.Fprintf(os.Stderr, "Baseline written to %s\n", writeBaselinePath)
-		}
-		// With --write-baseline only read errors fail: they are never recorded.
-		failing := auditFailing(results, ev, writeBaselinePath != "", failOn)
-
-		if format == formatJSON {
-			if err := writeAuditJSON(os.Stdout, buildAuditJSON(owner, configPath, cfg.Branch, results, ev, cmp)); err != nil {
-				exitWithError(err.Error())
-			}
-			if reportPath != "" {
-				data := newReportData(owner, configPath, cfg.Branch, results)
-				if err := generateReport(reportPath, data); err != nil {
-					exitWithError(err.Error())
-				}
-				fmt.Fprintf(os.Stderr, "Report written to %s\n", reportPath)
-			}
-			if failing {
-				os.Exit(1)
-			}
-			return
-		}
-
-		// Print results
-		nonCompliant := 0
-		for _, r := range results {
-			if r.Skipped {
-				fmt.Printf("  - %s (skipped: %s)\n", r.Repo, r.Error)
-				continue
-			}
-			if r.Error != "" {
-				fmt.Printf("  x %s (error: %s)\n", r.Repo, r.Error)
-				nonCompliant++
-				continue
-			}
-			if r.Compliant {
-				fmt.Printf("  ✓ %s\n", r.Repo)
-			} else {
-				fmt.Printf("  ✗ %s\n", r.Repo)
-				nonCompliant++
-				for _, d := range r.Diffs {
-					if !d.Pass {
-						tag := ""
-						if ev.isBaselined(r.Repo, d.Rule) {
-							tag = " (baselined)"
-						}
-						fmt.Printf("      %s: want %s, got %s%s\n", d.Rule, d.Want, d.Got, tag)
-					}
-				}
-			}
-		}
-
-		fmt.Println()
-		total := len(results)
-		compliant := total - nonCompliant
-		skipped := 0
-		for _, r := range results {
-			if r.Skipped {
-				skipped++
-				compliant--
-			}
-		}
-		fmt.Printf("Results: %d compliant, %d non-compliant, %d skipped out of %d repos\n",
-			compliant, nonCompliant, skipped, total)
-		if ev != nil {
-			printBaselineText(os.Stdout, *ev)
-		}
-		if cmp != nil {
-			printCompareText(os.Stdout, *cmp, results)
-		}
-
-		if reportPath != "" {
-			data := newReportData(owner, configPath, cfg.Branch, results)
-			if err := generateReport(reportPath, data); err != nil {
-				exitWithError(err.Error())
-			}
-			fmt.Printf("\nReport written to %s\n", reportPath)
-		}
-
-		if failing {
-			os.Exit(1)
-		}
+		os.Exit(runAudit(opts))
 	},
+}
+
+func flagString(cmd *cobra.Command, name string) string {
+	v, _ := cmd.Flags().GetString(name)
+	return v
+}
+
+func flagStringSlice(cmd *cobra.Command, name string) []string {
+	v, _ := cmd.Flags().GetStringSlice(name)
+	return v
+}
+
+func flagInt(cmd *cobra.Command, name string) int {
+	v, _ := cmd.Flags().GetInt(name)
+	return v
+}
+
+// auditOpts is the flag surface of the audit command, separated from cobra
+// flag parsing so the exit paths return a code instead of calling os.Exit
+// and can be exercised in-process by tests.
+type auditOpts struct {
+	Owner             string
+	Repo              string
+	Exclude           []string
+	ConfigPath        string
+	ReportPath        string
+	Format            string
+	Concurrency       int
+	BaselinePath      string
+	WriteBaselinePath string
+	CompareToPath     string
+	FailOnRaw         []string
+	// FailOnSet mirrors cobra's Changed("fail-on") so an unset flag stays
+	// unset even when pflag hands back an empty slice.
+	FailOnSet bool
+}
+
+// runAudit runs one audit and returns the process exit code: non-zero when
+// inputs are invalid or any repo is non-compliant or unreadable.
+func runAudit(opts auditOpts) int {
+	failOn, err := parseFailOn(opts.FailOnRaw, opts.FailOnSet)
+	if err != nil {
+		return auditError(err.Error())
+	}
+
+	if err := validateConcurrency(opts.Concurrency); err != nil {
+		return auditError(err.Error())
+	}
+	if err := validateFormat(opts.Format); err != nil {
+		return auditError(err.Error())
+	}
+	if opts.BaselinePath != "" && opts.WriteBaselinePath != "" {
+		return auditError("--baseline and --write-baseline cannot be used together")
+	}
+	var base baselineFile
+	if opts.BaselinePath != "" {
+		if base, err = loadBaseline(opts.BaselinePath); err != nil {
+			return auditError(err.Error())
+		}
+	}
+	var prevRun jsonAudit
+	if opts.CompareToPath != "" {
+		if prevRun, err = loadPreviousRun(opts.CompareToPath); err != nil {
+			return auditError(err.Error())
+		}
+	}
+	if opts.Format == formatJSON {
+		progressOut = os.Stderr
+	}
+
+	owner := opts.Owner
+	if owner == "" {
+		// Default to current user
+		user, err := github.GetCurrentUser()
+		if err != nil {
+			return auditError(err.Error())
+		}
+		owner = user
+	}
+
+	results, cfg := auditRepos(owner, opts.Repo, opts.ConfigPath, opts.Exclude, opts.Concurrency)
+	var ev *baselineEval
+	if opts.BaselinePath != "" {
+		e := evaluateBaseline(results, base)
+		ev = &e
+	}
+	var cmp *compareEval
+	if opts.CompareToPath != "" {
+		c := evaluateCompare(results, prevRun)
+		cmp = &c
+	}
+	appendStepSummary(owner, results, ev, cmp, os.Stderr)
+	if opts.WriteBaselinePath != "" {
+		if err := writeBaseline(opts.WriteBaselinePath, buildBaseline(results)); err != nil {
+			return auditError(err.Error())
+		}
+		fmt.Fprintf(os.Stderr, "Baseline written to %s\n", opts.WriteBaselinePath)
+	}
+	// With --write-baseline only read errors fail: they are never recorded.
+	failing := auditFailing(results, ev, opts.WriteBaselinePath != "", failOn)
+
+	if opts.Format == formatJSON {
+		if err := writeAuditJSON(os.Stdout, buildAuditJSON(owner, opts.ConfigPath, cfg.Branch, results, ev, cmp)); err != nil {
+			return auditError(err.Error())
+		}
+		if opts.ReportPath != "" {
+			data := newReportData(owner, opts.ConfigPath, cfg.Branch, results)
+			if err := generateReport(opts.ReportPath, data); err != nil {
+				return auditError(err.Error())
+			}
+			fmt.Fprintf(os.Stderr, "Report written to %s\n", opts.ReportPath)
+		}
+		if failing {
+			return 1
+		}
+		return 0
+	}
+
+	printAuditText(results, ev, cmp)
+
+	if opts.ReportPath != "" {
+		data := newReportData(owner, opts.ConfigPath, cfg.Branch, results)
+		if err := generateReport(opts.ReportPath, data); err != nil {
+			return auditError(err.Error())
+		}
+		fmt.Printf("\nReport written to %s\n", opts.ReportPath)
+	}
+
+	if failing {
+		return 1
+	}
+	return 0
+}
+
+// auditError reports a fatal audit problem on stderr and yields exit code 1.
+func auditError(msg string) int {
+	fmt.Fprintln(os.Stderr, "Error:", msg)
+	return 1
+}
+
+// printAuditText prints the per-repo results and summary in text format.
+func printAuditText(results []RepoAuditResult, ev *baselineEval, cmp *compareEval) {
+	for _, r := range results {
+		if r.Skipped {
+			fmt.Printf("  - %s (skipped: %s)\n", r.Repo, r.Error)
+			continue
+		}
+		if r.Error != "" {
+			fmt.Printf("  x %s (unreadable: %s)\n", r.Repo, r.Error)
+			continue
+		}
+		if r.Compliant {
+			fmt.Printf("  ✓ %s\n", r.Repo)
+		} else {
+			fmt.Printf("  ✗ %s\n", r.Repo)
+			for _, d := range r.Diffs {
+				if !d.Pass {
+					tag := ""
+					if ev.isBaselined(r.Repo, d.Rule) {
+						tag = " (baselined)"
+					}
+					fmt.Printf("      %s: want %s, got %s%s\n", d.Rule, d.Want, d.Got, tag)
+				}
+			}
+		}
+	}
+
+	fmt.Println()
+	counts := summarizeAudit(results)
+	fmt.Printf("Results: %d compliant, %d non-compliant, %d unreadable, %d skipped out of %d repos\n",
+		counts.Compliant, counts.NonCompliant, counts.Unreadable, counts.Skipped, counts.Total)
+	if ev != nil {
+		printBaselineText(os.Stdout, *ev)
+	}
+	if cmp != nil {
+		printCompareText(os.Stdout, *cmp, results)
+	}
 }
 
 func init() {
@@ -271,7 +314,9 @@ func auditAll(owner string, repos []github.Repo, cfg config.Config, excludeSet m
 	return results
 }
 
-// auditOne reads and compares a single repo.
+// auditOne reads and compares a single repo. Read failures surface as
+// unreadable results (Error != "" without Skipped) and fail the run; only
+// explicitly excluded repos are skipped.
 func auditOne(owner string, r github.Repo, cfg config.Config, excludeSet map[string]bool) RepoAuditResult {
 	if excludeSet[r.Name] {
 		return RepoAuditResult{Repo: r.Name, Skipped: true, Error: "excluded"}
@@ -283,12 +328,9 @@ func auditOne(owner string, r github.Repo, cfg config.Config, excludeSet map[str
 	}
 
 	// Get classic branch protection rules
-	classicRules, ok, err := getBranchProtection(owner, r.Name, branch)
+	classicRules, err := getBranchProtection(owner, r.Name, branch)
 	if err != nil {
 		return RepoAuditResult{Repo: r.Name, Error: err.Error()}
-	}
-	if !ok {
-		return RepoAuditResult{Repo: r.Name, Skipped: true, Error: "insufficient permissions"}
 	}
 
 	// Get ruleset-based rules
@@ -374,7 +416,8 @@ func auditFailing(results []RepoAuditResult, ev *baselineEval, writingBaseline b
 		if ev != nil {
 			return ev.NewFailures > 0
 		}
-		return newReportData("", "", "", results).NonCompliant > 0
+		counts := summarizeAudit(results)
+		return counts.NonCompliant > 0 || counts.Unreadable > 0
 	}
 	for _, r := range results {
 		if r.Skipped {
@@ -390,4 +433,34 @@ func auditFailing(results []RepoAuditResult, ev *baselineEval, writingBaseline b
 		}
 	}
 	return false
+}
+
+// summarizeAudit classifies every result into the four-category taxonomy
+// shared by the text, JSON, step-summary and HTML report outputs. A result is
+// either explicitly skipped, unreadable (read error), non-compliant, or
+// compliant; the categories are mutually exclusive and always sum to Total.
+func summarizeAudit(results []RepoAuditResult) auditSummary {
+	var s auditSummary
+	s.Total = len(results)
+	for _, r := range results {
+		switch {
+		case r.Skipped:
+			s.Skipped++
+		case r.Error != "":
+			s.Unreadable++
+		case r.Compliant:
+			s.Compliant++
+		default:
+			s.NonCompliant++
+		}
+	}
+	return s
+}
+
+type auditSummary struct {
+	Compliant    int
+	NonCompliant int
+	Unreadable   int
+	Skipped      int
+	Total        int
 }

@@ -48,9 +48,14 @@ func loadPreviousRun(path string) (jsonAudit, error) {
 		return jsonAudit{}, fmt.Errorf("invalid compare file %s: missing \"repos\" (not an audit --format json document?)", path)
 	}
 	seen := map[string]bool{}
-	for _, r := range a.Repos {
+	for i := range a.Repos {
+		r := &a.Repos[i]
 		switch r.Status {
-		case "compliant", "non_compliant", "skipped", "error":
+		case "compliant", "non_compliant", "skipped", "unreadable":
+		// "error" is the pre-unreadable name of the unreadable status;
+		// older --format json files still carry it.
+		case "error":
+			r.Status = "unreadable"
 		default:
 			return jsonAudit{}, fmt.Errorf("invalid compare file %s: repo %q has unknown status %q", path, r.Repo, r.Status)
 		}
@@ -63,7 +68,7 @@ func loadPreviousRun(path string) (jsonAudit, error) {
 }
 
 // ruleStates maps rule -> failing for a repo whose state was actually read.
-// ok is false for error/skipped repos, whose state is unknown.
+// ok is false for unreadable/skipped repos, whose state is unknown.
 func ruleStates(status string, diffs map[string]bool) (map[string]bool, bool) {
 	if status != "compliant" && status != "non_compliant" {
 		return nil, false
