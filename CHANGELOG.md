@@ -1,5 +1,35 @@
 # Changelog
 
+## v1.0.0
+
+The production-readiness milestone. Rampart now fails closed everywhere protection state cannot be fully read, the configuration surface is stable as of this release, and releases are signed, attested, and built by a fully gated pipeline.
+
+### Features
+
+- Configuration that is missing its `rules` block, has no rules, or contains semantically invalid counts is a hard error for both `audit` and `apply`, with a message pointing at `rampart init`. An empty policy is never interpreted as "no desired protection".
+- The configuration surface is stable as of v1.0.0; breaking changes are reserved for the next major release.
+- Audit and apply treat repositories whose protection state cannot be read as **unreadable failures** — a distinct category from non-compliant and explicitly skipped — and both commands exit non-zero when any unreadable repository or write failure occurred. Partial GitHub state is never reported as compliance.
+- `apply` only prints "All repos are compliant" and exits 0 when zero updates were needed **and** zero repositories were unreadable; repositories with read errors are counted as failures even in dry-run.
+- Nested ruleset parameter decode failures propagate as per-repo errors; no rule is ever marked enabled with fabricated zero-value parameters.
+- When GitHub CLI authentication is broken, `audit` warns loudly on stderr that it is falling back to public-only repositories instead of silently narrowing scope.
+- All owner, repository, and branch path segments in GitHub API calls are URL-escaped, so names like `release/1.0` cannot mis-route into the "no protection" 404 path.
+- Apply re-audits repositories after successful writes and reports `verified` only when protection matches policy.
+- `audit --write-baseline` and `--baseline` record existing failing rules and gate fleet adoption on new drift.
+
+### Bug Fixes
+
+- Rejected multi-document YAML configuration files instead of silently ignoring policy after the first document.
+- Fixed fail-open behavior where protection-read failures could let `apply` report compliance and exit successfully (issues #37, #38).
+
+### Release and CI
+
+- Releases are signed with keyless cosign and ship an SPDX SBOM per archive; a CI release dry-run verifies signatures before publish.
+- Module tidiness is enforced in CI (`go mod tidy` drift fails the build) instead of mutating `go.mod` at release time.
+- New CI gates: golangci-lint, govulncheck, a coverage ratchet floored at 79.5% (measured 79.7% at adoption), and a Go 1.21/1.22/1.23/1.26 × linux/darwin/windows build matrix.
+- The GoReleaser action is pinned to a fixed version, and the Homebrew formula was migrated to `homebrew_casks` for GoReleaser v2.16+.
+- Documentation now states the fail-closed exit contract, the public-only fallback caveat, and configuration stability.
+
+
 ## v0.10.0
 
 ### Features
