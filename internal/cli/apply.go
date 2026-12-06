@@ -9,6 +9,14 @@ import (
 	"github.com/wdm0006/rampart/internal/github"
 )
 
+// setRuleset and setBranchProtection are seams so model-based tests can
+// record emitted writes and script write outcomes without a real gh
+// invocation, mirroring the read stubs in audit.go.
+var (
+	setRuleset          = github.SetRuleset
+	setBranchProtection = github.SetBranchProtection
+)
+
 var applyCmd = &cobra.Command{
 	Use:   "apply",
 	Short: "Apply branch protection rules to non-compliant repos",
@@ -79,7 +87,7 @@ var applyCmd = &cobra.Command{
 				}
 			} else {
 				fmt.Printf("  Updating %s (via ruleset)...", r.Repo)
-				err := github.SetRuleset(owner, r.Repo, r.Branch, r.EffectiveRules)
+				err := setRuleset(owner, r.Repo, r.Branch, r.EffectiveRules)
 				if err != nil {
 					fmt.Printf(" failed: %s\n", err)
 					failed++
@@ -89,7 +97,7 @@ var applyCmd = &cobra.Command{
 					// bypass_actors with numeric actor IDs, which we don't
 					// resolve here. Apply both so the allowlist takes effect.
 					fmt.Print(" + classic restrictions...")
-					if err := github.SetBranchProtection(owner, r.Repo, r.Branch, r.EffectiveRules); err != nil {
+					if err := setBranchProtection(owner, r.Repo, r.Branch, r.EffectiveRules); err != nil {
 						fmt.Printf(" failed: %s\n", err)
 						failed++
 					} else {

@@ -32,11 +32,44 @@ a hand-written abstraction of the decision logic; it is intentionally small
 (no rules, diffs, baselines, or concurrency). A green TLC run means the
 *design* satisfies the properties below under all interleavings and all
 outcome assignments — it does not prove the Go implementation does. The gap
-is accepted for the formal-verification ladder and narrowed by the separate
-differential/mutation-testing workstream, which pins the implementation to
+is accepted for the formal-verification ladder and narrowed by the
+differential/mutation-testing tier below, which pins the implementation to
 the same oracle decisions. If `auditFailing`, `classifyApplyResults`,
 `summarizeAudit`, or `verifyApply` change behavior, this spec must be
 updated in the same change.
+
+## Tier 3: differential testing against an independent oracle
+
+`internal/oracle` is a deliberately separate reference model of the same
+decisions: `Classify` maps audit events (compliant, drift with failing-rule
+sets, baseline-grandfathered drift, read errors, skips) to counts and exit
+codes, and `Apply` maps apply events (write outcomes, verification
+re-reads, dry-run) to writes, failures, and exit codes. It is structured
+differently from the production code — count-driven and table-driven rather
+than control-flow-driven — so a shared misreading of the contract is
+unlikely.
+
+`internal/cli/differential_test.go` drives Rapid-generated event sequences
+(read failures, exclusions, baseline drift, dry-run vs apply, write
+failures, verification outcomes) through the real production entry points
+(`runAudit`, `applyCmd.RunE`) over stubbed gh seams, and asserts three
+things against the oracle on every run: the process exit code, the emitted
+write calls (order and targets), and the printed decision lines. The
+failing-rule table in the test is the reference decision table: it maps each
+synthetic scenario to the rules whose diffs must fail, independently of
+`config.Compare`.
+
+## Tier 3b: mutation gate
+
+`scripts/mutation-gate.py` applies a curated manifest of
+fail-closed-to-fail-open mutants to the decision layer — exit-code mapping
+(`if failing { return 1 }` → `return 0` in both formats), unreadable
+counting (`readErrorCount`, `classifyApplyResults`), and decision operators
+(`shouldApply`, the `--fail-on` gate, `applyResultError`) — runs the test
+suite against each mutant in a scratch copy of the repo, and fails if any
+mutant survives. A surviving mutant means no test distinguishes the mutated
+(fail-open) behavior from the real one; the gate runs as the `mutation-gate`
+CI job and uploads its report as an artifact.
 
 ## Properties proved (and where each comes from)
 

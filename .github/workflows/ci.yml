@@ -255,3 +255,27 @@ jobs:
       - name: Run TLC model check
         working-directory: spec/tla
         run: java -XX:+UseParallelGC -cp ../../tla2tools.jar tlc2.TLC -config AuditApply.cfg AuditApply.tla
+
+# mutation-gate: fail-closed-to-fail-open mutants of the audit/apply decision
+# layer (exit-code mapping, unreadable counting, decision operators) must all
+# be killed by the test suite - the differential oracle tests are the primary
+# killers. See docs/formal-verification.md and scripts/mutation-gate.py.
+  mutation-gate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version: '1.26'
+
+      - name: Run mutation gate
+        run: python3 scripts/mutation-gate.py --report=mutation-report.md
+
+      - name: Upload mutation report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mutation-report
+          path: mutation-report.md

@@ -33,6 +33,9 @@ const defaultConcurrency = 4
 var (
 	getBranchProtection = github.GetBranchProtection
 	getBranchRules      = github.GetBranchRules
+	// listRepos is a seam so model-based tests can drive generated repo
+	// lists without a real gh invocation, mirroring the read stubs above.
+	listRepos = github.ListRepos
 )
 
 var auditCmd = &cobra.Command{
@@ -269,7 +272,7 @@ func auditRepos(owner, repo, configPath string, exclude []string, concurrency in
 		}
 	} else {
 		_, _ = fmt.Fprintf(progressOut, "Fetching repos for %s...\n", owner)
-		repos, err = github.ListRepos(owner)
+		repos, err = listRepos(owner)
 		if err != nil {
 			exitWithError(err.Error())
 		}
