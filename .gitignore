@@ -36,3 +36,7 @@ Thumbs.db
 .env.local
 
 .claude/
+
+# TLA+/TLC local artifacts
+spec/tla/states/
+*_TTrace_*.tla

@@ -199,6 +199,8 @@ The `audit` command is designed to fail closed, so a CI step using it fails on a
 
 The `apply` command follows the same contract: residual drift or verification read failures exit non-zero.
 
+This decision layer is also formally modeled: a [TLA+ spec](docs/formal-verification.md) of the audit/apply decision and exit contract is exhaustively model-checked by TLC in CI. Note that TLC verifies the design model, not the Go implementation — see the [refinement-gap caveat](docs/formal-verification.md#scope-what-the-model-is-and-is-not).
+
 ### Caveat: public-only fallback
 
 Rampart authenticates through the `gh` CLI. If the `gh auth` session is broken or expired, rampart does not abort: when auditing your own account, it warns and falls back to GitHub's **public-only** user-repository endpoint, listing only public repositories. Private repositories are silently absent from the run, so an audit can look green while auditing a fraction of the fleet. Always run `gh auth status` (or `gh auth login`) as a prior CI step, and treat the `WARNING: ... public-only` line on stderr as a failure trigger in strict setups. Auditing *another* user's account can only ever see their public repositories, regardless of token scopes.
