@@ -19,6 +19,14 @@ jobs:
       matrix:
         go-version: ['1.21', '1.22', '1.23', '1.26']
         os: [ubuntu-latest, macos-latest, windows-latest]
+        exclude:
+          # Go 1.21/1.22 cannot build dyld-valid test binaries on the current
+          # macOS runner image (dyld: missing LC_UUID load command -> abort
+          # trap). Those toolchains stay in the matrix on linux and windows.
+          - go-version: '1.21'
+            os: macos-latest
+          - go-version: '1.22'
+            os: macos-latest
     runs-on: ${{ matrix.os }}
 
     steps:
