@@ -353,10 +353,56 @@ func Load(configPath string) (Config, error) {
 	if cfg.Branch == "" {
 		cfg.Branch = "default"
 	}
+	// Fail closed on a policy that configures no protection: audit would
+	// report every repo compliant and apply would strip protections, so an
+	// empty or mis-indented rules block must be a hard error, not a default
+	// (maintainer decision for 1.0: no opt-out flag).
+	if isZeroRules(cfg.Rules) {
+		return Config{}, fmt.Errorf("config %q: no rules configured (the rules block is missing or empty); run 'rampart init' to generate a starting config", configPath)
+	}
 	if cfg.Rules.RequiredChecks == nil {
 		cfg.Rules.RequiredChecks = []string{}
 	}
 	return cfg, nil
+}
+
+// isZeroRules reports whether r configures no protection of any kind: no
+// guard enabled, no required approvals, and no push allowlist. Allow-type
+// flags (allow_force_pushes, allow_deletions) grant permission rather than
+// protect, so they do not count as rules here.
+func isZeroRules(r Rules) bool {
+	return !r.RequirePullRequest &&
+		r.RequiredApprovals == 0 &&
+		!r.DismissStaleReviews &&
+		!r.RequireCodeOwnerReviews &&
+		!r.RequireLastPushApproval &&
+		!r.RequireStatusChecks &&
+		!r.StrictStatusChecks &&
+		len(r.RequiredChecks) == 0 &&
+		!r.EnforceAdmins &&
+		!r.AllowForcePushes &&
+		!r.AllowDeletions &&
+		!r.RequiredLinearHistory &&
+		!r.RequiredConversationResolution &&
+		r.Restrictions == nil
+}
+
+// validateCounts rejects negative counts, which YAML decoding accepts but no
+// GitHub protection API can represent. where names the file (and, for
+// overrides, the entry) so the operator can find the offending value.
+func validateCounts(rules Rules, where string) error {
+	if rules.RequiredApprovals < 0 {
+		return fmt.Errorf("%s: required_approvals must be >= 0, got %d", where, rules.RequiredApprovals)
+	}
+	return nil
+}
+
+// validateOverrideCounts applies the same count checks to sparse override rules.
+func validateOverrideCounts(rules OverrideRules, where string) error {
+	if rules.RequiredApprovals != nil && *rules.RequiredApprovals < 0 {
+		return fmt.Errorf("%s: required_approvals must be >= 0, got %d", where, *rules.RequiredApprovals)
+	}
+	return nil
 }
 
 const maxPolicyDepth = 5
@@ -410,6 +456,12 @@ func loadPolicy(configPath string, chain []string) (Config, error) {
 				return Config{}, fmt.Errorf("config %q: invalid repo pattern %q in overrides[%d]: %w", absolute, pattern, i, err)
 			}
 		}
+		if err := validateOverrideCounts(o.Rules, fmt.Sprintf("config %q: overrides[%d]", absolute, i)); err != nil {
+			return Config{}, err
+		}
+	}
+	if err := validateCounts(policy.Rules, fmt.Sprintf("config %q", absolute)); err != nil {
+		return Config{}, err
 	}
 	var cfg Config
 	if policy.Extends != "" {

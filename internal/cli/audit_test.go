@@ -27,7 +27,9 @@ func TestAuditReposRecordsBranchRulesReadError(t *testing.T) {
 	}
 
 	configPath := filepath.Join(t.TempDir(), "rampart.yaml")
-	if err := os.WriteFile(configPath, []byte("branch: main\nrules: {}\n"), 0644); err != nil {
+	// Minimal valid policy: Load fail-closes on zero-rule configs, and this
+	// test exercises read-error handling, not config acceptance.
+	if err := os.WriteFile(configPath, []byte("branch: main\nrules:\n  require_pull_request: true\n"), 0644); err != nil {
 		t.Fatalf("WriteFile() error = %v", err)
 	}
 
@@ -68,7 +70,9 @@ func TestAuditReposCarriesMergedActualRules(t *testing.T) {
 	}
 
 	configPath := filepath.Join(t.TempDir(), "rampart.yaml")
-	if err := os.WriteFile(configPath, []byte("branch: main\nrules: {}\n"), 0644); err != nil {
+	// Minimal valid policy: Load fail-closes on zero-rule configs, and this
+	// test exercises actual-rule merging, not config acceptance.
+	if err := os.WriteFile(configPath, []byte("branch: main\nrules:\n  require_pull_request: true\n"), 0644); err != nil {
 		t.Fatalf("WriteFile() error = %v", err)
 	}
 
