@@ -12,10 +12,14 @@ concurrency:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    # darwin + windows join linux so CI matches the three-OS matrix that
+    # goreleaser ships (linux/darwin/windows, amd64+arm64).
     strategy:
+      fail-fast: false
       matrix:
         go-version: ['1.21', '1.22', '1.23', '1.26']
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
 
     steps:
       - uses: actions/checkout@v7
@@ -152,7 +156,7 @@ jobs:
           go-version: '1.26.10'
 
       - name: Set up GoReleaser
-        uses: goreleaser/goreleaser-action@v7
+        uses: goreleaser/goreleaser-action@v7.3.0
         with:
           distribution: goreleaser
           version: '~> v2'
