@@ -11,11 +11,11 @@ import (
 	"github.com/wdm0006/rampart/internal/github"
 )
 
-func stubReads(t *testing.T, protection func(repo string) (config.Rules, bool, error)) {
+func stubReads(t *testing.T, protection func(repo string) (config.Rules, error)) {
 	t.Helper()
 	origP, origR := getBranchProtection, getBranchRules
 	t.Cleanup(func() { getBranchProtection, getBranchRules = origP, origR })
-	getBranchProtection = func(_, repo, _ string) (config.Rules, bool, error) { return protection(repo) }
+	getBranchProtection = func(_, repo, _ string) (config.Rules, error) { return protection(repo) }
 	getBranchRules = func(_, _, _ string) (config.Rules, error) { return config.Rules{}, nil }
 }
 
@@ -29,12 +29,12 @@ func testRepos(n int) []github.Repo {
 
 func TestAuditAllPreservesOrderWhenReadsFinishOutOfOrder(t *testing.T) {
 	const n = 12
-	stubReads(t, func(repo string) (config.Rules, bool, error) {
+	stubReads(t, func(repo string) (config.Rules, error) {
 		var i int
 		fmt.Sscanf(repo, "repo-%d", &i)
 		// earlier repos finish last
 		time.Sleep(time.Duration(n-i) * 5 * time.Millisecond)
-		return config.NoProtectionRules(), true, nil
+		return config.NoProtectionRules(), nil
 	})
 	repos := testRepos(n)
 	for _, c := range []int{1, 2, 4, n, 50} {
@@ -54,7 +54,7 @@ func TestAuditAllBoundsInFlightReads(t *testing.T) {
 	for _, limit := range []int{1, 3} {
 		var inFlight, peak int32
 		var mu sync.Mutex
-		stubReads(t, func(string) (config.Rules, bool, error) {
+		stubReads(t, func(string) (config.Rules, error) {
 			cur := atomic.AddInt32(&inFlight, 1)
 			mu.Lock()
 			if cur > peak {
@@ -63,7 +63,7 @@ func TestAuditAllBoundsInFlightReads(t *testing.T) {
 			mu.Unlock()
 			time.Sleep(20 * time.Millisecond)
 			atomic.AddInt32(&inFlight, -1)
-			return config.NoProtectionRules(), true, nil
+			return config.NoProtectionRules(), nil
 		})
 		auditAll("acme", testRepos(12), config.Config{Branch: "default"}, nil, limit)
 		if int(peak) > limit {
@@ -76,19 +76,20 @@ func TestAuditAllBoundsInFlightReads(t *testing.T) {
 }
 
 func TestAuditAllClassification(t *testing.T) {
-	stubReads(t, func(repo string) (config.Rules, bool, error) {
+	stubReads(t, func(repo string) (config.Rules, error) {
 		switch repo {
 		case "repo-01":
-			return config.Rules{}, false, nil
+			// 403-classified permission failure: unreadable, not skipped.
+			return config.Rules{}, fmt.Errorf("insufficient permissions")
 		case "repo-02":
-			return config.Rules{}, false, fmt.Errorf("boom")
+			return config.Rules{}, fmt.Errorf("boom")
 		}
-		return config.NoProtectionRules(), true, nil
+		return config.NoProtectionRules(), nil
 	})
 	repos := testRepos(4)
 	for _, c := range []int{1, 4} {
 		res := auditAll("acme", repos, config.Config{Branch: "default"}, map[string]bool{"repo-03": true}, c)
-		if res[1].Error != "insufficient permissions" || !res[1].Skipped {
+		if res[1].Error != "insufficient permissions" || res[1].Skipped {
 			t.Errorf("c=%d permissions: %+v", c, res[1])
 		}
 		if res[2].Error != "boom" || res[2].Skipped {

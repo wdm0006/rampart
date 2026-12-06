@@ -16,6 +16,7 @@ func TestNewReportDataCounts(t *testing.T) {
 		wantTotal        int
 		wantCompliant    int
 		wantNonCompliant int
+		wantUnreadable   int
 		wantSkipped      int
 	}{
 		{
@@ -29,21 +30,22 @@ func TestNewReportDataCounts(t *testing.T) {
 				{Repo: "compliant-a", Compliant: true},
 				{Repo: "compliant-b", Compliant: true},
 				{Repo: "noncompliant", Compliant: false},
-				{Repo: "errored", Compliant: false, Error: "boom"},
+				{Repo: "unreadable", Error: "boom"},
 				{Repo: "skipped", Skipped: true, Error: "excluded"},
 			},
 			wantTotal:        5,
 			wantCompliant:    2,
-			wantNonCompliant: 2,
+			wantNonCompliant: 1,
+			wantUnreadable:   1,
 			wantSkipped:      1,
 		},
 		{
-			name: "errored but compliant flag true still non-compliant",
+			name: "unreadable but compliant flag true still unreadable",
 			results: []RepoAuditResult{
-				{Repo: "errored-compliant", Compliant: true, Error: "boom"},
+				{Repo: "unreadable-compliant", Compliant: true, Error: "boom"},
 			},
-			wantTotal:        1,
-			wantNonCompliant: 1,
+			wantTotal:      1,
+			wantUnreadable: 1,
 		},
 		{
 			name: "skipped takes precedence over error",
@@ -68,62 +70,50 @@ func TestNewReportDataCounts(t *testing.T) {
 			if data.NonCompliant != tt.wantNonCompliant {
 				t.Errorf("NonCompliant = %d, want %d", data.NonCompliant, tt.wantNonCompliant)
 			}
+			if data.Unreadable != tt.wantUnreadable {
+				t.Errorf("Unreadable = %d, want %d", data.Unreadable, tt.wantUnreadable)
+			}
 			if data.Skipped != tt.wantSkipped {
 				t.Errorf("Skipped = %d, want %d", data.Skipped, tt.wantSkipped)
 			}
-			if got := data.Compliant + data.NonCompliant + data.Skipped; got != data.Total {
-				t.Errorf("Compliant+NonCompliant+Skipped = %d, want Total %d", got, data.Total)
+			if got := data.Compliant + data.NonCompliant + data.Unreadable + data.Skipped; got != data.Total {
+				t.Errorf("Compliant+NonCompliant+Unreadable+Skipped = %d, want Total %d", got, data.Total)
 			}
 		})
 	}
 }
 
 // TestNewReportDataMatchesAuditSummary asserts that the report summary counts
-// agree with the audit command's own summary math (audit.go): an errored,
-// non-skipped repo counts as non-compliant, and skipped repos are excluded
-// from the compliant count.
+// agree with the shared audit taxonomy (summarizeAudit): an errored,
+// non-skipped repo is unreadable, and only genuinely compliant repos count as
+// compliant.
 func TestNewReportDataMatchesAuditSummary(t *testing.T) {
 	results := []RepoAuditResult{
 		{Repo: "ok-1", Compliant: true},
 		{Repo: "ok-2", Compliant: true},
 		{Repo: "drift", Compliant: false},
-		{Repo: "errored", Compliant: false, Error: "boom"},
+		{Repo: "unreadable", Error: "boom"},
 		{Repo: "excluded", Skipped: true, Error: "excluded"},
-		{Repo: "no-perms", Skipped: true, Error: "insufficient permissions"},
+		{Repo: "no-perms-403", Error: "insufficient permissions"},
 	}
 
 	data := newReportData("owner", "rampart.yaml", "main", results)
+	counts := summarizeAudit(results)
 
-	// Replicate the audit.go summary math independently.
-	total := len(results)
-	auditNonCompliant := 0
-	for _, r := range results {
-		if r.Skipped {
-			continue
-		}
-		if r.Error != "" || !r.Compliant {
-			auditNonCompliant++
-		}
+	if data.Total != counts.Total {
+		t.Errorf("Total = %d, want %d", data.Total, counts.Total)
 	}
-	auditSkipped := 0
-	for _, r := range results {
-		if r.Skipped {
-			auditSkipped++
-		}
+	if data.NonCompliant != counts.NonCompliant {
+		t.Errorf("NonCompliant = %d, want %d", data.NonCompliant, counts.NonCompliant)
 	}
-	auditCompliant := total - auditNonCompliant - auditSkipped
-
-	if data.Total != total {
-		t.Errorf("Total = %d, want %d", data.Total, total)
+	if data.Unreadable != counts.Unreadable {
+		t.Errorf("Unreadable = %d, want %d", data.Unreadable, counts.Unreadable)
 	}
-	if data.NonCompliant != auditNonCompliant {
-		t.Errorf("NonCompliant = %d, want audit summary %d", data.NonCompliant, auditNonCompliant)
+	if data.Skipped != counts.Skipped {
+		t.Errorf("Skipped = %d, want %d", data.Skipped, counts.Skipped)
 	}
-	if data.Skipped != auditSkipped {
-		t.Errorf("Skipped = %d, want audit summary %d", data.Skipped, auditSkipped)
-	}
-	if data.Compliant != auditCompliant {
-		t.Errorf("Compliant = %d, want audit summary %d", data.Compliant, auditCompliant)
+	if data.Compliant != counts.Compliant {
+		t.Errorf("Compliant = %d, want %d", data.Compliant, counts.Compliant)
 	}
 }
 

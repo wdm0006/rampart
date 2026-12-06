@@ -42,7 +42,8 @@ func TestAuditJSONExact(t *testing.T) {
   "branch": "default",
   "summary": {
     "compliant": 1,
-    "non_compliant": 2,
+    "non_compliant": 1,
+    "unreadable": 1,
     "skipped": 1,
     "total": 4
   },
@@ -94,7 +95,7 @@ func TestAuditJSONExact(t *testing.T) {
     {
       "repo": "bad",
       "branch": "main",
-      "status": "error",
+      "status": "unreadable",
       "error": "boom",
       "diffs": []
     }
@@ -115,7 +116,7 @@ func TestAuditJSONSummaryMatchesTerminalRule(t *testing.T) {
 		{Repo: "a", Compliant: true}, {Repo: "b"}, {Repo: "c", Error: "x"}, {Repo: "d", Skipped: true},
 	}
 	s := buildAuditJSON("o", "c", "b", results, nil, nil).Summary
-	want := jsonSummary{Compliant: 1, NonCompliant: 2, Skipped: 1, Total: 4}
+	want := jsonSummary{Compliant: 1, NonCompliant: 1, Unreadable: 1, Skipped: 1, Total: 4}
 	if s != want {
 		t.Fatalf("got %+v want %+v", s, want)
 	}

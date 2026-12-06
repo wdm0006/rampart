@@ -2,6 +2,7 @@ package cli
 
 import (
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -215,7 +216,7 @@ func TestApplyPostWriteVerification(t *testing.T) {
 			oldProtection, oldRules := getBranchProtection, getBranchRules
 			t.Cleanup(func() { getBranchProtection, getBranchRules = oldProtection, oldRules })
 			reads := 0
-			getBranchProtection = func(owner, repo, branch string) (config.Rules, bool, error) {
+			getBranchProtection = func(owner, repo, branch string) (config.Rules, error) {
 				if owner != "acme" || repo != "widget" || branch != "main" {
 					t.Errorf("unexpected audit target %s/%s %s", owner, repo, branch)
 				}
@@ -228,10 +229,10 @@ func TestApplyPostWriteVerification(t *testing.T) {
 					}
 				} else {
 					if tt.readError {
-						return config.Rules{}, false, errors.New("unavailable")
+						return config.Rules{}, errors.New("unavailable")
 					}
 					if tt.skip {
-						return config.Rules{}, false, nil
+						return config.Rules{}, fmt.Errorf("insufficient permissions")
 					}
 					actual.RequiredApprovals = tt.after
 					actual.RequireLastPushApproval = tt.lastPush
@@ -239,7 +240,7 @@ func TestApplyPostWriteVerification(t *testing.T) {
 						actual.Restrictions = &config.Restrictions{}
 					}
 				}
-				return actual, true, nil
+				return actual, nil
 			}
 			getBranchRules = func(_, _, _ string) (config.Rules, error) { return config.NoProtectionRules(), nil }
 			for flag, value := range map[string]string{"owner": "acme", "repo": "widget", "config": cfgPath, "dry-run": strconv.FormatBool(tt.dryRun), "concurrency": "1"} {
@@ -303,13 +304,13 @@ func runApplyWithFakeGH(t *testing.T, cfgPath string, readError bool) (error, st
 
 	oldProtection, oldRules := getBranchProtection, getBranchRules
 	t.Cleanup(func() { getBranchProtection, getBranchRules = oldProtection, oldRules })
-	getBranchProtection = func(owner, repo, branch string) (config.Rules, bool, error) {
+	getBranchProtection = func(owner, repo, branch string) (config.Rules, error) {
 		if readError {
-			return config.Rules{}, false, errors.New("ruleset state unavailable")
+			return config.Rules{}, errors.New("ruleset state unavailable")
 		}
 		// Fully compliant with the policy: require_pull_request: true,
 		// required_approvals: 1.
-		return config.Rules{RequirePullRequest: true, RequiredApprovals: 1}, true, nil
+		return config.Rules{RequirePullRequest: true, RequiredApprovals: 1}, nil
 	}
 	getBranchRules = func(_, _, _ string) (config.Rules, error) { return config.NoProtectionRules(), nil }
 

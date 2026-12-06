@@ -23,13 +23,13 @@ func TestRenderStepSummary(t *testing.T) {
 		}},
 		{Repo: "bad", Error: "<failed>|read"},
 	}
-	want := "\n### Rampart audit: org\n\n1 compliant, 2 non-compliant (including errors), 1 skipped out of 4 repos\n\n| Repo | Rule | Want | Got |\n| --- | --- | --- | --- |\n| drift\\|repo | checks\\|names | a\\|b<br>c | x<br>y<br>z |\n| bad | error |  | &lt;failed&gt;\\|read |\n\n"
+	want := "\n### Rampart audit: org\n\n1 compliant, 1 non-compliant, 1 unreadable, 1 skipped out of 4 repos\n\n| Repo | Rule | Want | Got |\n| --- | --- | --- | --- |\n| drift\\|repo | checks\\|names | a\\|b<br>c | x<br>y<br>z |\n| bad | unreadable |  | &lt;failed&gt;\\|read |\n\n"
 	if got := renderStepSummary("org", results); got != want {
 		t.Fatalf("got %q, want %q", got, want)
 	}
 	for _, results := range [][]RepoAuditResult{nil, {{Repo: "ok", Compliant: true}}} {
 		got := renderStepSummary("org", results)
-		want := fmt.Sprintf("\n### Rampart audit: org\n\n%d compliant, 0 non-compliant (including errors), 0 skipped out of %d repos\n\n\n", len(results), len(results))
+		want := fmt.Sprintf("\n### Rampart audit: org\n\n%d compliant, 0 non-compliant, 0 unreadable, 0 skipped out of %d repos\n\n\n", len(results), len(results))
 		if got != want {
 			t.Fatalf("got %q, want %q", got, want)
 		}
@@ -39,7 +39,7 @@ func TestRenderStepSummary(t *testing.T) {
 func TestRenderStepSummaryTruncation(t *testing.T) {
 	for _, n := range []int{50, 53} {
 		diffs := make([]config.RuleDiff, n)
-		want := "\n### Rampart audit: org\n\n0 compliant, 1 non-compliant (including errors), 0 skipped out of 1 repos\n\n| Repo | Rule | Want | Got |\n| --- | --- | --- | --- |\n"
+		want := "\n### Rampart audit: org\n\n0 compliant, 1 non-compliant, 0 unreadable, 0 skipped out of 1 repos\n\n| Repo | Rule | Want | Got |\n| --- | --- | --- | --- |\n"
 		for i := range diffs {
 			diffs[i] = config.RuleDiff{Rule: fmt.Sprintf("rule%d", i), Want: "true", Got: "false"}
 			if i < 50 {
@@ -88,11 +88,11 @@ func TestAppendStepSummary(t *testing.T) {
 
 func TestAuditStepSummaryCommand(t *testing.T) {
 	if os.Getenv("RAMPART_SUMMARY_TEST_HELPER") == "1" {
-		getBranchProtection = func(_, _, _ string) (config.Rules, bool, error) {
+		getBranchProtection = func(_, _, _ string) (config.Rules, error) {
 			if os.Getenv("RAMPART_SUMMARY_TEST_COMPLIANT") == "true" {
-				return config.Rules{RequirePullRequest: true, RequiredApprovals: 2}, true, nil
+				return config.Rules{RequirePullRequest: true, RequiredApprovals: 2}, nil
 			}
-			return config.NoProtectionRules(), true, nil
+			return config.NoProtectionRules(), nil
 		}
 		getBranchRules = func(_, _, _ string) (config.Rules, error) { return config.Rules{}, nil }
 		var args []string
@@ -139,7 +139,7 @@ func TestAuditStepSummaryCommand(t *testing.T) {
 					}
 					if writable {
 						got, err := os.ReadFile(summaryPath)
-						want := "1 compliant, 0 non-compliant (including errors), 0 skipped out of 1 repos"
+						want := "1 compliant, 0 non-compliant, 0 unreadable, 0 skipped out of 1 repos"
 						if drift {
 							want = "| repo | required_approvals | 2 | 0 |"
 						}

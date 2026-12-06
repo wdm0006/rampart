@@ -16,6 +16,7 @@ type ReportData struct {
 	Results      []RepoAuditResult
 	Compliant    int
 	NonCompliant int
+	Unreadable   int
 	Skipped      int
 	Total        int
 }
@@ -45,6 +46,7 @@ const reportTemplate = `<!DOCTYPE html>
   .stat .label { font-size: 0.85rem; color: #57606a; text-transform: uppercase; }
   .stat.compliant .num { color: #1a7f37; }
   .stat.non-compliant .num { color: #cf222e; }
+  .stat.unreadable .num { color: #9a6700; }
   .stat.skipped .num { color: #6e7781; }
   .stat.total .num { color: #0969da; }
   .card {
@@ -64,6 +66,7 @@ const reportTemplate = `<!DOCTYPE html>
   }
   .badge.pass { background: #1a7f37; }
   .badge.fail { background: #cf222e; }
+  .badge.unreadable { background: #9a6700; }
   .badge.skip { background: #6e7781; }
   .card-body { padding: 0 1rem 0.75rem; }
   table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
@@ -85,14 +88,16 @@ const reportTemplate = `<!DOCTYPE html>
   <div class="stat total"><div class="num">{{.Total}}</div><div class="label">Total</div></div>
   <div class="stat compliant"><div class="num">{{.Compliant}}</div><div class="label">Compliant</div></div>
   <div class="stat non-compliant"><div class="num">{{.NonCompliant}}</div><div class="label">Non-Compliant</div></div>
+  <div class="stat unreadable"><div class="num">{{.Unreadable}}</div><div class="label">Unreadable</div></div>
   <div class="stat skipped"><div class="num">{{.Skipped}}</div><div class="label">Skipped</div></div>
 </div>
 
 {{range .Results}}
-<div class="card {{if .Skipped}}skip{{else if .Compliant}}pass{{else}}fail{{end}}">
+<div class="card {{if .Skipped}}skip{{else if .Error}}unreadable{{else if .Compliant}}pass{{else}}fail{{end}}">
   <div class="card-header">
     {{.Repo}}
     {{if .Skipped}}<span class="badge skip">SKIPPED</span>
+    {{else if .Error}}<span class="badge unreadable">UNREADABLE</span>
     {{else if .Compliant}}<span class="badge pass">PASS</span>
     {{else}}<span class="badge fail">FAIL</span>
     {{end}}
@@ -151,10 +156,12 @@ func newReportData(owner, configPath, branch string, results []RepoAuditResult) 
 		switch {
 		case r.Skipped:
 			data.Skipped++
-		case r.Error != "" || !r.Compliant:
-			data.NonCompliant++
-		default:
+		case r.Error != "":
+			data.Unreadable++
+		case r.Compliant:
 			data.Compliant++
+		default:
+			data.NonCompliant++
 		}
 	}
 	return data

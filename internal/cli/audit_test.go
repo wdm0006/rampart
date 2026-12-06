@@ -19,8 +19,8 @@ func TestAuditReposRecordsBranchRulesReadError(t *testing.T) {
 		getBranchRules = originalRules
 	})
 
-	getBranchProtection = func(_, _, _ string) (config.Rules, bool, error) {
-		return config.NoProtectionRules(), true, nil
+	getBranchProtection = func(_, _, _ string) (config.Rules, error) {
+		return config.NoProtectionRules(), nil
 	}
 	getBranchRules = func(_, _, _ string) (config.Rules, error) {
 		return config.Rules{}, errors.New("insufficient permissions to read branch rules")
@@ -62,8 +62,8 @@ func TestAuditReposCarriesMergedActualRules(t *testing.T) {
 
 	classic := config.Rules{RequirePullRequest: true, RequiredApprovals: 2}
 	ruleset := config.Rules{DismissStaleReviews: true}
-	getBranchProtection = func(_, _, _ string) (config.Rules, bool, error) {
-		return classic, true, nil
+	getBranchProtection = func(_, _, _ string) (config.Rules, error) {
+		return classic, nil
 	}
 	getBranchRules = func(_, _, _ string) (config.Rules, error) {
 		return ruleset, nil
@@ -100,8 +100,8 @@ func TestAuditLastPushApproval(t *testing.T) {
 		{"both", true, true, true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			getBranchProtection = func(_, _, _ string) (config.Rules, bool, error) {
-				return config.Rules{RequirePullRequest: true, RequireLastPushApproval: tt.classic}, true, nil
+			getBranchProtection = func(_, _, _ string) (config.Rules, error) {
+				return config.Rules{RequirePullRequest: true, RequireLastPushApproval: tt.classic}, nil
 			}
 			getBranchRules = func(_, _, _ string) (config.Rules, error) {
 				r := config.NoProtectionRules()
