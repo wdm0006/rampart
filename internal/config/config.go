@@ -500,6 +500,79 @@ func loadPolicy(configPath string, chain []string) (Config, error) {
 	return cfg, nil
 }
 
+// appendOptional appends key: value to the node when val is set; absent
+// fields are omitted so a marshaled override decodes back to itself.
+func appendOptional[T any](node *yaml.Node, key string, val *T) error {
+	if val == nil {
+		return nil
+	}
+	var k, v yaml.Node
+	if err := k.Encode(key); err != nil {
+		return err
+	}
+	if err := v.Encode(*val); err != nil {
+		return err
+	}
+	node.Content = append(node.Content, &k, &v)
+	return nil
+}
+
+// MarshalYAML implements custom marshaling for OverrideRules so a marshaled
+// override decodes back to itself: only fields explicitly set are written.
+// The default field-by-field marshal would emit every key (nil pointers as
+// `null`, an unset required_checks as `[]`), and decoding those keys flips
+// the presence tracking in UnmarshalYAML — turning an override that does
+// not mention required_checks into one that clears it. required_checks and
+// restrictions follow the tracked set-flags, since "present but empty" and
+// "present but null" are meaningful (they clear a base list or allowlist)
+// and must survive the round trip.
+func (o OverrideRules) MarshalYAML() (interface{}, error) {
+	node := &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
+
+	bools := []struct {
+		key string
+		val *bool
+	}{
+		{"require_pull_request", o.RequirePullRequest},
+		{"dismiss_stale_reviews", o.DismissStaleReviews},
+		{"require_code_owner_reviews", o.RequireCodeOwnerReviews},
+		{"require_last_push_approval", o.RequireLastPushApproval},
+		{"require_status_checks", o.RequireStatusChecks},
+		{"strict_status_checks", o.StrictStatusChecks},
+		{"enforce_admins", o.EnforceAdmins},
+		{"allow_force_pushes", o.AllowForcePushes},
+		{"allow_deletions", o.AllowDeletions},
+		{"required_linear_history", o.RequiredLinearHistory},
+		{"required_conversation_resolution", o.RequiredConversationResolution},
+	}
+	for _, b := range bools {
+		if err := appendOptional(node, b.key, b.val); err != nil {
+			return nil, err
+		}
+	}
+	if err := appendOptional(node, "required_approvals", o.RequiredApprovals); err != nil {
+		return nil, err
+	}
+	if o.checksSet {
+		checks := o.RequiredChecks
+		if checks == nil {
+			checks = []string{}
+		}
+		if err := appendOptional(node, "required_checks", &checks); err != nil {
+			return nil, err
+		}
+	}
+	if o.restrictionsSet {
+		// A typed nil pointer encodes as `restrictions: null`, the documented
+		// way for an override to clear a base allowlist.
+		restrictions := o.Restrictions
+		if err := appendOptional(node, "restrictions", &restrictions); err != nil {
+			return nil, err
+		}
+	}
+	return node, nil
+}
+
 // RulesForRepo returns the effective rules for a given repo name by starting
 // with the base rules and applying any matching overrides in order.
 func (c Config) RulesForRepo(repoName string) Rules {

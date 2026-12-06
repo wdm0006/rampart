@@ -92,6 +92,25 @@ jobs:
       - name: Run golangci-lint
         run: golangci-lint run ./...
 
+  fuzz-smoke:
+    # Brief native-fuzzing smoke run per PR: each fuzz target gets a fixed
+    # short budget so corpus regressions surface without stalling the
+    # pipeline. Seed corpora also run as plain tests in the build job.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version: '1.26.10'
+
+      - name: Run fuzz smoke tests
+        run: |
+          go test -run='^$' -fuzz=FuzzLoad -fuzztime=15s ./internal/config
+          go test -run='^$' -fuzz=FuzzOverrideGlobs -fuzztime=15s ./internal/config
+          go test -run='^$' -fuzz=FuzzAPIPath -fuzztime=15s ./internal/github
+
   govulncheck:
     # Reports Go vulnerabilities reachable from the module's own code. A new
     # advisory against a pinned dependency fails CI until the dep is bumped.
