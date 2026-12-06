@@ -198,10 +198,7 @@ func TestApplyPostWriteVerification(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			dir := t.TempDir()
-			if err := os.WriteFile(filepath.Join(dir, "gh"), []byte("#!/bin/sh\nprintf '[]'\n"), 0755); err != nil {
-				t.Fatal(err)
-			}
-			t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+			installFakeGH(t, dir, "")
 			policy := "branch: main\nrules:\n  require_pull_request: true\n  required_approvals: 1\n"
 			if tt.lastPush {
 				policy += "  require_last_push_approval: true\n"
@@ -296,11 +293,7 @@ func runApplyWithFakeGH(t *testing.T, cfgPath string, readError bool) (string, e
 
 	dir := t.TempDir()
 	logPath := filepath.Join(dir, "gh-writes.log")
-	script := "#!/bin/sh\nfor a in \"$@\"; do\n  if [ \"$a\" = \"--method\" ]; then\n    echo \"$*\" >> " + logPath + "\n    break\n  fi\ndone\nprintf '[]'\n"
-	if err := os.WriteFile(filepath.Join(dir, "gh"), []byte(script), 0755); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	installFakeGH(t, dir, logPath)
 
 	oldProtection, oldRules := getBranchProtection, getBranchRules
 	t.Cleanup(func() { getBranchProtection, getBranchRules = oldProtection, oldRules })
