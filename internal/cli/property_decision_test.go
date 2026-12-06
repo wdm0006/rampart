@@ -2,6 +2,7 @@ package cli
 
 import (
 	"flag"
+	"fmt"
 	"os"
 	"testing"
 
@@ -13,7 +14,9 @@ import (
 // and locally; an explicit -rapid.seed flag on the command line still wins
 // because testing re-parses flags inside m.Run.
 func TestMain(m *testing.M) {
-	flag.Set("rapid.seed", "2036")
+	if err := flag.Set("rapid.seed", "2036"); err != nil {
+		panic(fmt.Sprintf("rapid.seed flag not registered: %v", err))
+	}
 	os.Exit(m.Run())
 }
 
