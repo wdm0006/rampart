@@ -154,7 +154,10 @@ func TestLoadExtendsRejectsURL(t *testing.T) {
 	child := filepath.Join(t.TempDir(), "child.yaml")
 	writePolicy(t, child, "extends: https://example.com/base.yaml\n")
 	_, err := Load(child)
-	if err == nil || !strings.Contains(err.Error(), "local file path") || !strings.Contains(err.Error(), child) {
+	// The error echoes the rejected extends value and the child config path,
+	// but the path is rendered in the loading OS's format, so assert on the
+	// URL and the stable error clause rather than the path.
+	if err == nil || !strings.Contains(err.Error(), "local file path") || !strings.Contains(err.Error(), "https://example.com/base.yaml") {
 		t.Fatalf("got %v", err)
 	}
 }

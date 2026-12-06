@@ -135,10 +135,13 @@ func generateReport(path string, data ReportData) error {
 	if err != nil {
 		return fmt.Errorf("creating report file: %w", err)
 	}
-	defer f.Close()
-
 	if err := tmpl.Execute(f, data); err != nil {
+		_ = f.Close()
 		return fmt.Errorf("executing report template: %w", err)
+	}
+	// A close error on a written file can mean truncated output — surface it.
+	if err := f.Close(); err != nil {
+		return fmt.Errorf("closing report file: %w", err)
 	}
 	return nil
 }

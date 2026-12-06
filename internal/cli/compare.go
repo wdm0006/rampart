@@ -158,15 +158,11 @@ func jsonDiffStates(r jsonRepo) []ruleState {
 	return out
 }
 
-func (ev *compareEval) hasChanges() bool {
-	return ev != nil && (len(ev.Changes) > 0 || len(ev.NewRepos) > 0 || len(ev.RemovedRepos) > 0)
-}
-
 // printCompareText prints the compare section of the text output.
 func printCompareText(w io.Writer, ev compareEval, results []RepoAuditResult) {
-	fmt.Fprintf(w, "Compared with previous run: %d new repos, %d removed repos\n", len(ev.NewRepos), len(ev.RemovedRepos))
+	_, _ = fmt.Fprintf(w, "Compared with previous run: %d new repos, %d removed repos\n", len(ev.NewRepos), len(ev.RemovedRepos))
 	for _, line := range compareLines(ev, results) {
-		fmt.Fprintf(w, "  %s\n", line)
+		_, _ = fmt.Fprintf(w, "  %s\n", line)
 	}
 }
 

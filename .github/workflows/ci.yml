@@ -12,10 +12,22 @@ concurrency:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    # darwin + windows join linux so CI matches the three-OS matrix that
+    # goreleaser ships (linux/darwin/windows, amd64+arm64).
     strategy:
+      fail-fast: false
       matrix:
         go-version: ['1.21', '1.22', '1.23', '1.26']
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        exclude:
+          # Go 1.21/1.22 cannot build dyld-valid test binaries on the current
+          # macOS runner image (dyld: missing LC_UUID load command -> abort
+          # trap). Those toolchains stay in the matrix on linux and windows.
+          - go-version: '1.21'
+            os: macos-latest
+          - go-version: '1.22'
+            os: macos-latest
+    runs-on: ${{ matrix.os }}
 
     steps:
       - uses: actions/checkout@v7
@@ -38,6 +50,9 @@ jobs:
         run: go vet ./...
 
       - name: Check formatting
+        # git-bash is available on windows runners; the default shell there
+        # (PowerShell) cannot parse this.
+        shell: bash
         run: |
           if [ -n "$(gofmt -l .)" ]; then
             echo "Code is not formatted. Run 'gofmt -w .'"
@@ -45,8 +60,78 @@ jobs:
             exit 1
           fi
 
-      - name: Run tests
+      - name: Run tests (with race detector)
+        # The race detector crashes go 1.21/1.22 test binaries on current
+        # macOS arm64 runners (signal: abort trap), so race coverage stays
+        # on Linux, where it has always run. Other OSes run plain tests.
+        if: matrix.os == 'ubuntu-latest'
         run: go test -v -race ./...
+
+      - name: Run tests
+        if: matrix.os != 'ubuntu-latest'
+        run: go test -v ./...
+
+  lint:
+    # golangci-lint over the default linter set (errcheck, govet, staticcheck,
+    # unused). The binary version is pinned so findings are stable run to run.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version: '1.26.10'
+
+      - name: Install golangci-lint v2.15.0
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/golangci/golangci-lint/HEAD/install.sh \
+            | sh -s -- -b "$(go env GOPATH)/bin" v2.15.0
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+
+      - name: Run golangci-lint
+        run: golangci-lint run ./...
+
+  govulncheck:
+    # Reports Go vulnerabilities reachable from the module's own code. A new
+    # advisory against a pinned dependency fails CI until the dep is bumped.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version: '1.26.10'
+
+      - name: Run govulncheck
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
+
+  coverage:
+    # Coverage ratchet: total statement coverage must stay at or above the
+    # floor below. To move the floor, re-measure with
+    #   go test ./... -coverprofile=cover.out && go tool cover -func=cover.out
+    # and set the new floor to the measured total (rounded down to the
+    # nearest 0.5). The floor is a regression tripwire, not a target: raising
+    # it requires the same measurement, not ambition.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version: '1.27.4'
+
+      - name: Run tests with coverage
+        run: go test ./... -coverprofile=coverage.out
+
+      - name: Check coverage ratchet
+        run: |
+          total=$(go tool cover -func=coverage.out | awk '/^total:/ {gsub("%", "", $3); print $3}')
+          floor=79.5
+          echo "total coverage: ${total}% / floor: ${floor}%"
+          awk -v t="${total}" -v f="${floor}" 'BEGIN { if (t + 0 < f + 0) { print "::error::coverage " t "% is below the ratchet floor " f "%"; exit 1 } }'
 
   tidy:
     # go.mod/go.sum drift fails CI. Releases no longer run 'go mod tidy' via
@@ -90,7 +175,7 @@ jobs:
           go-version: '1.26.10'
 
       - name: Set up GoReleaser
-        uses: goreleaser/goreleaser-action@v7
+        uses: goreleaser/goreleaser-action@v7.3.0
         with:
           distribution: goreleaser
           version: '~> v2'

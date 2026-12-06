@@ -308,7 +308,7 @@ func (o *OverrideRules) UnmarshalYAML(value *yaml.Node) error {
 // no yaml-tagged field in the struct type t, recursing into nested struct
 // fields. The message mirrors yaml.v3's own unknown-field wording.
 func checkKnownFields(node *yaml.Node, t reflect.Type) error {
-	for t.Kind() == reflect.Ptr {
+	for t.Kind() == reflect.Pointer {
 		t = t.Elem()
 	}
 	if node.Kind != yaml.MappingNode || t.Kind() != reflect.Struct {

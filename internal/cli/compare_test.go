@@ -102,7 +102,7 @@ func TestCompareRoundTrip(t *testing.T) {
 	if err := writeAuditJSON(f, buildAuditJSON("o", "c", "main", results, nil, &ev)); err != nil {
 		t.Fatal(err)
 	}
-	f.Close()
+	_ = f.Close()
 	got, err := loadPreviousRun(path)
 	if err != nil {
 		t.Fatalf("own output rejected: %v", err)
@@ -126,7 +126,7 @@ func TestLoadPreviousRunRejects(t *testing.T) {
 	for name, body := range cases {
 		t.Run(name, func(t *testing.T) {
 			p := filepath.Join(t.TempDir(), "p.json")
-			os.WriteFile(p, []byte(body), 0644)
+			_ = os.WriteFile(p, []byte(body), 0644)
 			if _, err := loadPreviousRun(p); err == nil {
 				t.Errorf("accepted %s", body)
 			}

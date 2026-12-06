@@ -147,8 +147,8 @@ func readErrorCount(results []RepoAuditResult) int {
 
 // printBaselineText prints the baseline section of the text output.
 func printBaselineText(w io.Writer, ev baselineEval) {
-	fmt.Fprintf(w, "Baseline: %d baselined, %d new failures\n", ev.BaselinedCount, ev.NewFailures)
+	_, _ = fmt.Fprintf(w, "Baseline: %d baselined, %d new failures\n", ev.BaselinedCount, ev.NewFailures)
 	for _, f := range ev.Fixed {
-		fmt.Fprintf(w, "  fixed - remove from baseline: %s\n", f)
+		_, _ = fmt.Fprintf(w, "  fixed - remove from baseline: %s\n", f)
 	}
 }

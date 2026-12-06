@@ -198,10 +198,7 @@ func TestApplyPostWriteVerification(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			dir := t.TempDir()
-			if err := os.WriteFile(filepath.Join(dir, "gh"), []byte("#!/bin/sh\nprintf '[]'\n"), 0755); err != nil {
-				t.Fatal(err)
-			}
-			t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+			installFakeGH(t, dir, "")
 			policy := "branch: main\nrules:\n  require_pull_request: true\n  required_approvals: 1\n"
 			if tt.lastPush {
 				policy += "  require_last_push_approval: true\n"
@@ -291,16 +288,12 @@ func TestApplyPostWriteVerification(t *testing.T) {
 // runApplyWithFakeGH wires the apply command to a fake gh binary that logs any
 // write invocation (gh api ... --method ...) to a file, stubs the audit read
 // hooks, and runs RunE once, returning its error and captured stdout.
-func runApplyWithFakeGH(t *testing.T, cfgPath string, readError bool) (error, string) {
+func runApplyWithFakeGH(t *testing.T, cfgPath string, readError bool) (string, error) {
 	t.Helper()
 
 	dir := t.TempDir()
 	logPath := filepath.Join(dir, "gh-writes.log")
-	script := "#!/bin/sh\nfor a in \"$@\"; do\n  if [ \"$a\" = \"--method\" ]; then\n    echo \"$*\" >> " + logPath + "\n    break\n  fi\ndone\nprintf '[]'\n"
-	if err := os.WriteFile(filepath.Join(dir, "gh"), []byte(script), 0755); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	installFakeGH(t, dir, logPath)
 
 	oldProtection, oldRules := getBranchProtection, getBranchRules
 	t.Cleanup(func() { getBranchProtection, getBranchRules = oldProtection, oldRules })
@@ -343,7 +336,7 @@ func runApplyWithFakeGH(t *testing.T, cfgPath string, readError bool) (error, st
 		t.Errorf("apply wrote to the repository despite the read error: gh %s", writes)
 	}
 
-	return runErr, string(output)
+	return string(output), runErr
 }
 
 func applyPolicyFile(t *testing.T) string {
@@ -360,7 +353,7 @@ func applyPolicyFile(t *testing.T) string {
 // whose protection state cannot be read is counted as failed and is never
 // written to, and apply exits non-zero instead of claiming compliance.
 func TestApplyNeverWritesToErroredRepos(t *testing.T) {
-	runErr, output := runApplyWithFakeGH(t, applyPolicyFile(t), true)
+	output, runErr := runApplyWithFakeGH(t, applyPolicyFile(t), true)
 
 	if runErr == nil {
 		t.Errorf("apply must exit non-zero when a read error occurred, got nil")
@@ -380,7 +373,7 @@ func TestApplyNeverWritesToErroredRepos(t *testing.T) {
 // when there are no updates and no unreadable repos, and even then nothing is
 // written.
 func TestApplyEarlyReturnAllCompliant(t *testing.T) {
-	runErr, output := runApplyWithFakeGH(t, applyPolicyFile(t), false)
+	output, runErr := runApplyWithFakeGH(t, applyPolicyFile(t), false)
 
 	if runErr != nil {
 		t.Errorf("compliant fleet should exit 0, got %v", runErr)

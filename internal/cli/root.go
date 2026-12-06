@@ -7,8 +7,6 @@ import (
 	"github.com/spf13/cobra"
 )
 
-var version = "dev"
-
 var rootCmd = &cobra.Command{
 	Use:   "rampart",
 	Short: "Audit and enforce GitHub branch protection rules",
@@ -37,7 +35,6 @@ Prerequisites:
 
 // SetVersion sets the version string (called from main)
 func SetVersion(v string) {
-	version = v
 	rootCmd.Version = v
 }
 

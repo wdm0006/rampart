@@ -144,7 +144,7 @@ func TestLoadBaselineErrors(t *testing.T) {
 
 func TestLoadBaselineEmptyReposValid(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "b.json")
-	os.WriteFile(path, []byte(`{"version":1,"repos":{}}`), 0644)
+	_ = os.WriteFile(path, []byte(`{"version":1,"repos":{}}`), 0644)
 	if _, err := loadBaseline(path); err != nil {
 		t.Errorf("empty repos map is a valid baseline: %v", err)
 	}

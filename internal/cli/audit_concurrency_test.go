@@ -31,7 +31,7 @@ func TestAuditAllPreservesOrderWhenReadsFinishOutOfOrder(t *testing.T) {
 	const n = 12
 	stubReads(t, func(repo string) (config.Rules, error) {
 		var i int
-		fmt.Sscanf(repo, "repo-%d", &i)
+		_, _ = fmt.Sscanf(repo, "repo-%d", &i)
 		// earlier repos finish last
 		time.Sleep(time.Duration(n-i) * 5 * time.Millisecond)
 		return config.NoProtectionRules(), nil
