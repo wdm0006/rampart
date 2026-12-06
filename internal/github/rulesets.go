@@ -61,7 +61,7 @@ func runCommand(name string, args ...string) ([]byte, error) {
 }
 
 func getBranchRules(owner, repo, branch string, run commandRunner) (config.Rules, error) {
-	endpoint := fmt.Sprintf("repos/%s/%s/rules/branches/%s", owner, repo, branch)
+	endpoint := branchRulesEndpoint(owner, repo, branch)
 	output, err := run("gh", "api", endpoint, "--paginate")
 	if err != nil {
 		if errors.Is(err, ErrRateLimited) {
@@ -126,7 +126,7 @@ func classifyBranchRulesError(stderr string) (bool, error) {
 }
 
 func getRulesetDetail(owner, repo string, rulesetID int, run commandRunner) (rulesetDetail, error) {
-	endpoint := fmt.Sprintf("repos/%s/%s/rulesets/%d", owner, repo, rulesetID)
+	endpoint := rulesetEndpoint(owner, repo, rulesetID)
 	output, err := run("gh", "api", endpoint)
 	if err != nil {
 		if errors.Is(err, ErrRateLimited) {
@@ -261,10 +261,10 @@ func SetRuleset(owner, repo, branch string, rules config.Rules) error {
 
 	var endpoint, method string
 	if rulesetID > 0 {
-		endpoint = fmt.Sprintf("repos/%s/%s/rulesets/%d", owner, repo, rulesetID)
+		endpoint = rulesetEndpoint(owner, repo, rulesetID)
 		method = "PUT"
 	} else {
-		endpoint = fmt.Sprintf("repos/%s/%s/rulesets", owner, repo)
+		endpoint = rulesetsEndpoint(owner, repo)
 		method = "POST"
 	}
 
@@ -285,7 +285,7 @@ func SetRuleset(owner, repo, branch string, rules config.Rules) error {
 }
 
 func findRampartRuleset(owner, repo string) (int, error) {
-	endpoint := fmt.Sprintf("repos/%s/%s/rulesets", owner, repo)
+	endpoint := rulesetsEndpoint(owner, repo)
 	cmd := exec.Command("gh", "api", endpoint, "--paginate")
 	output, err := cmd.Output()
 	if err != nil {

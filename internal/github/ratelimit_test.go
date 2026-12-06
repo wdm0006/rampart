@@ -31,7 +31,7 @@ func TestIsRateLimited(t *testing.T) {
 
 func TestClassifiersPreferRateLimit(t *testing.T) {
 	stderr := "gh: API rate limit exceeded (HTTP 403)"
-	if _, _, err := classifyProtectionResult(stderr); !errors.Is(err, ErrRateLimited) {
+	if _, err := classifyProtectionResult(stderr); !errors.Is(err, ErrRateLimited) {
 		t.Errorf("classifyProtectionResult err = %v, want ErrRateLimited", err)
 	}
 	if _, err := classifyBranchRulesError(stderr); !errors.Is(err, ErrRateLimited) {
@@ -109,7 +109,7 @@ func TestReadsSurfaceRateLimitNotPermissions(t *testing.T) {
 	if _, err := getBranchRules("o", "r", "main", run); !errors.Is(err, ErrRateLimited) {
 		t.Errorf("getBranchRules err = %v", err)
 	}
-	if _, _, err := getBranchProtection("o", "r", "main", run); !errors.Is(err, ErrRateLimited) {
+	if _, err := getBranchProtection("o", "r", "main", run); !errors.Is(err, ErrRateLimited) {
 		t.Errorf("getBranchProtection err = %v", err)
 	}
 }
