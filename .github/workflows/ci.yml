@@ -212,3 +212,27 @@ jobs:
           for f in ${sboms}; do
             test "$(jq -r .spdxVersion "${f}")" = "SPDX-2.3" || { echo "::error::${f} is not SPDX 2.3"; exit 1; }
           done
+
+# tla-model-check: TLC model check of the audit/apply decision spec
+# (spec/tla/AuditApply). Verifies the design-level model, not the Go
+# implementation - see docs/formal-verification.md. Completes in seconds.
+  tla-model-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Java
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Download tla2tools (pinned)
+        run: |
+          curl -sSfL -o tla2tools.jar \
+            https://github.com/tlaplus/tlaplus/releases/download/v1.8.0/tla2tools.jar
+          echo "28db9aefb82351b746c3d87cfab58a9c82ae704ebcc9ee7544b79e68462d6f1b  tla2tools.jar" | sha256sum -c
+
+      - name: Run TLC model check
+        working-directory: spec/tla
+        run: java -XX:+UseParallelGC -cp ../../tla2tools.jar tlc2.TLC -config AuditApply.cfg AuditApply.tla
