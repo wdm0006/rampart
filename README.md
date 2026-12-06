@@ -125,6 +125,10 @@ overrides:
 
 Run `rampart config` for detailed documentation of all configuration options.
 
+### Configuration stability
+
+The `rampart.yaml` surface is stable as of v1.0.0: existing keys keep their meaning and semantics, and new capabilities arrive as new optional keys — a config that audits clean on v1.0.0 keeps auditing clean on later 1.x releases. Any change that would break an existing config ships only in a major version.
+
 ## Commands
 
 ### `rampart init`
@@ -185,7 +189,19 @@ All GitHub API calls go through the `gh` CLI, so authentication is handled by yo
   run: rampart audit --owner myorg --config rampart.yaml
 ```
 
-By default, `audit` exits non-zero on drift or read errors. To adopt it on a fleet with existing drift, record failures with `--write-baseline rampart-baseline.json`, commit the file, then use `--baseline rampart-baseline.json` to gate on new drift. Read errors always fail. See the [baseline guide](docs/ci-drift.md#adopting-on-a-fleet-with-existing-drift-baseline) for details.
+### Exit contract
+
+The `audit` command is designed to fail closed, so a CI step using it fails on anything that is not a confirmed pass:
+
+- **Non-compliant repositories** exit non-zero. With `--baseline`, only drift not recorded in the baseline fails (useful when adopting on a fleet with existing drift); see the [baseline guide](docs/ci-drift.md#adopting-on-a-fleet-with-existing-drift-baseline).
+- **Unreadable repositories** exit non-zero with their own failure classification. If a repository's protection data cannot be read (API error, rate limit, malformed response), it is reported as unreadable and fails the run rather than being silently skipped. Read errors always fail, even under `--baseline` and `--fail-on`.
+- **An invalid config is a hard error.** A missing or empty `rules` block fails immediately with an error before any API calls are made — run `rampart init` to generate a starting config. Semantic validation errors (invalid counts, unknown `--fail-on` names) also exit non-zero before the audit begins.
+
+The `apply` command follows the same contract: residual drift or verification read failures exit non-zero.
+
+### Caveat: public-only fallback
+
+Rampart authenticates through the `gh` CLI. If the `gh auth` session is broken or expired, rampart does not abort: when auditing your own account, it warns and falls back to GitHub's **public-only** user-repository endpoint, listing only public repositories. Private repositories are silently absent from the run, so an audit can look green while auditing a fraction of the fleet. Always run `gh auth status` (or `gh auth login`) as a prior CI step, and treat the `WARNING: ... public-only` line on stderr as a failure trigger in strict setups. Auditing *another* user's account can only ever see their public repositories, regardless of token scopes.
 
 For machine-readable results, use `--format json`:
 

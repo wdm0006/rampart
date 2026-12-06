@@ -26,15 +26,30 @@ rampart/
 │   │   ├── root.go              # Root command, version, Execute()
 │   │   ├── init.go              # Generate default rampart.yaml
 │   │   ├── audit.go             # Audit repos + shared auditRepos() engine
-│   │   └── apply.go             # Apply rules to non-compliant repos
+│   │   ├── audit_json.go        # JSON output schema
+│   │   ├── audit_summary.go     # Shared pass/fail summary (text, JSON, step-summary, HTML)
+│   │   ├── apply.go             # Apply rules to non-compliant repos
+│   │   ├── baseline.go          # --baseline / --write-baseline drift ratchet
+│   │   ├── compare.go           # Effective vs desired rule comparison
+│   │   ├── config.go            # Config loading and semantic validation
+│   │   ├── report.go            # Self-contained HTML report
+│   │   └── root.go              # Root command, version, Execute()
 │   ├── github/
-│   │   └── repos.go             # gh api: list repos, get/set branch protection
+│   │   ├── repos.go             # gh api: list repos, get/set branch protection
+│   │   ├── rulesets.go          # GitHub rulesets API
+│   │   ├── apipath.go           # Safe API path escaping
+│   │   └── ratelimit.go         # Rate-limit handling
 │   └── config/
 │       └── config.go            # YAML config parsing, API payload, comparison
+├── docs/ci-drift.md             # CI drift adoption guide
+├── examples/                    # Example workflows
 ├── .goreleaser.yaml
-├── .github/workflows/
-│   ├── ci.yml
-│   └── release.yml
+├── .github/
+│   ├── dependabot.yml
+│   └── workflows/
+│       ├── ci.yml
+│       └── release.yml
+├── CHANGELOG.md
 ├── go.mod
 ├── LICENSE
 ├── README.md
