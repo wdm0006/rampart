@@ -89,19 +89,19 @@ Locally (any JDK 11+):
 
 ```sh
 curl -sSfL -o tla2tools.jar \
-  https://github.com/tlaplus/tlaplus/releases/download/v1.8.0/tla2tools.jar
+  https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar
 java -cp tla2tools.jar tlc2.TLC -config spec/tla/AuditApply.cfg spec/tla/AuditApply.tla
 ```
 
 The model is bounded at 3 repos (`CONSTANT Repos = {r1, r2, r3}` in
 `AuditApply.cfg`): 468 distinct states, checked exhaustively in well under a
-second. CI runs the same command pinned to tla2tools v1.8.0 (sha256
-`28db9aefb82351b746c3d87cfab58a9c82ae704ebcc9ee7544b79e68462d6f1b`), so the
+second. CI runs the same command pinned to tla2tools v1.7.4 (sha256
+`936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88`), so the
 check stays in the minutes-not-hours budget; the deadlock check is disabled
 because the run has a legitimate terminal state (all repos read, exit
 decided, each eligible repo written/failed/verified).
 
-Latest local run (tla2tools 1.8.0, 3 repos):
+Latest local run (tla2tools 1.7.4, 3 repos):
 
 ```
 Model checking completed. No error has been found.
