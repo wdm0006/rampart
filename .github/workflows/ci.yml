@@ -252,8 +252,8 @@ jobs:
       - name: Download tla2tools (pinned)
         run: |
           curl -sSfL -o tla2tools.jar \
-            https://github.com/tlaplus/tlaplus/releases/download/v1.8.0/tla2tools.jar
-          echo "28db9aefb82351b746c3d87cfab58a9c82ae704ebcc9ee7544b79e68462d6f1b  tla2tools.jar" | sha256sum -c
+            https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar
+          echo "936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88  tla2tools.jar" | sha256sum -c
 
       - name: Run TLC model check
         working-directory: spec/tla
