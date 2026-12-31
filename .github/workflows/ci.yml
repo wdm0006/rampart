@@ -208,7 +208,7 @@ jobs:
 
       - name: Set up syft
         run: |
-          curl -sSfL https://raw.githubusercontent.com/anchore/syft/main/install.sh \
+          curl -sSfL https://raw.githubusercontent.com/anchore/syft/v1.18.1/install.sh \
             | sh -s -- -b /usr/local/bin v1.18.1
 
       - name: GoReleaser check
