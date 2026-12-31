@@ -10,6 +10,9 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+
 jobs:
   build:
     # darwin + windows join linux so CI matches the three-OS matrix that
@@ -194,14 +197,14 @@ jobs:
           go-version: '1.26.10'
 
       - name: Set up GoReleaser
-        uses: goreleaser/goreleaser-action@v7.3.0
+        uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
         with:
           distribution: goreleaser
           version: '~> v2'
           install-only: true
 
       - name: Set up cosign
-        uses: sigstore/cosign-installer@main
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
 
       - name: Set up syft
         run: |
